@@ -10,7 +10,7 @@ This draft defines PMDS (Phase Modulation Data Service, working name): station i
 
 - **Stations:** mono AM (amplitude modulation, A3E) stations in the US AM band. Stations broadcasting C-QUAM AM stereo are excluded, since stereo uses the same carrier phase. HD Radio hybrid stations are excluded too: PMDS's energy falls in the receiver slot of their reference carriers (section 10).
 - **Normative and informative:** sections 2 to 8 are normative; SHALL and SHOULD carry their usual meaning there. Sections 9 onward and the appendices are informative.
-- **Reference implementation:** the `pmds` package (encoder, decoder and framing in Python and numpy, no GNU Radio needed) under the Apache License 2.0, and a port of the decoder to plain C for microcontrollers (`c/`, also Apache 2.0, giving the same bits as the Python decoder), with GNU Radio blocks and bench tools around it (`pmds_encoder.py`, `pmds_addon.py`, `pmds_channel_test.py`, `pmds_check.py`) under GPL 3.0 or later. Where this text and the code disagree, this text is the intent and the code is a bug.
+- **Reference implementation:** the `pmds` package (encoder, decoder and framing in Python and numpy, no GNU Radio needed) under the Apache License 2.0, and a port of the decoder to plain C for microcontrollers (`c/`, also Apache 2.0, giving the same bits as the Python decoder), with GNU Radio blocks and bench tools around it (`pmds_encoder.py`, `pmds_addon.py`, `pmds_channel_test.py`, `pmds_check.py`) under GPL 3.0 or later. It runs the one bit rate and framing this draft defines, and refuses any other; the alternatives in Appendix B live on the repository's `experimental-qpsk` branch. Where this text and the code disagree, this text is the intent and the code is a bug.
 
 ## 2. References
 
@@ -188,7 +188,7 @@ The reference receiver's choices below were each settled by testing; a different
 11. **Display.** Show PS once both halves are in, spaces included. Show RadioText progressively, in segment order up to the first gap or the end mark; clear it on an A/B change, and clear everything on a PI change. Clear the RT+ artist and title when the item toggle changes, and while item running is 0. Ignore a clock group whose hour is above 23, minute above 59 or local offset beyond 28 half hours (14 hours), and keep the last good time: a damaged block that slips past the check word could otherwise show 29:63. Call letters come from the PI by the RBDS method; the facility ID is for online lookups.
 12. **AF.** Handing off to the listed FM translator as the AM signal fades at night is the receiver's choice.
 
-This version defines one bit rate. The reference receiver also listens at 23.4375, 46.875 and 187.5 bit/s, for comparison on the bench. 23.4375 bit/s is not a candidate for the air: one sine cycle per bit puts its energy at 23.4 Hz, beside the 25 Hz C-QUAM stereo pilot (section 10).
+This version defines one bit rate, and the reference receiver listens at it alone: listening at other rates, or for other framings, only adds chances for random bits to pass a check. Other rates are compared on the repository's `experimental-qpsk` branch (Appendix B). 23.4375 bit/s is not a candidate for the air: one sine cycle per bit puts its energy at 23.4 Hz, beside the 25 Hz C-QUAM stereo pilot (section 10).
 
 ## 10. Compatibility and limits (informative)
 
@@ -297,7 +297,7 @@ These items stand between this draft and something a station could run.
 - [ ] Signed alerts: left out of this version (decided November 2026). Like PTY 31 on FM's RDS, the alert flag is unauthenticated: anyone who can transmit on the channel, or get into a station's encoder, can raise one. Signing would stop that, but it needs someone to hold a master key, a way to cancel stolen keys over the air (radios in cars never get updated), and someone to pay for both. Room is kept for it: receivers ignore reserved bits and extended types 4 to 15 (section 5), so a later version can add an authentication group without disturbing older radios. Any later version SHOULD keep to four principles: a signature only unlocks breaking in and raising the volume, never the station's data or the alert's text; any licensed AM station gets a key free or at cost; radios accept more than one master key, so no single holder can lock stations out; and no single person can use a master key alone
 - [ ] RadioText groups carry no PI. Tying each to a core group beside it (section 9) keeps another station's text out unless the two stations' blocks run exactly in step with no block lost at the change, which free-running bit clocks allow only for moments. Folding the PI into the RadioText check word would close that at no cost in air time, but a receiver would then need the PI before it could check a RadioText block
 - [ ] RadioText still has two weak spots in the receiver. The A/B flag is one bit, so a receiver that misses a whole text can join the first half of an old text to the second half of a new one; the two reserved bits of RadioText block 2 could count texts instead, or a receiver can drop segments older than a set time. And a RadioText group repaired by one bit is used as it comes, so a wrong repair shows wrong characters until the next pass (section 11)
-- [ ] Decide whether a later version adds 46.875 bit/s as a second profile (Appendix B)
+- [ ] Decide whether a later version adds a second profile, 46.875 bit/s or another tested on the experimental branch (Appendix B). None has earned it so far
 - [ ] Check a hardware C-QUAM radio's stereo pilot detector on a PMDS station at 93.75 bit/s, clean and through disturbed night conditions (section 10)
 - [ ] False PMDS syncs on C-QUAM stations, seen on the bench: their L−R rides on the same phase, and program with bass panned to one side puts strong energy in PMDS's band, so now and then random bits pass the check word. The tuner no longer lets a PMDS decode hold off stereo (section 10). The decoder now shows a station only after two core groups in a row carry the same PI (section 9), which random bits rarely manage; whether that ends the false station data on the bench is still to be checked, and showing none while a C-QUAM pilot is present would settle it
 - [ ] Settle the name
@@ -335,7 +335,7 @@ The alert core group's block 2 is the same as the first core group's, since only
 
 ## Appendix B. Alternatives tested
 
-Compact framing at 93.75 bit/s was chosen because it was the only option that was both fast and robust at night; real RBDS groups were tested and kept only for their field meanings.
+Compact framing at 93.75 bit/s was chosen because it was the only option that was both fast and robust at night; real RBDS groups were tested and kept only for their field meanings. Since November 30, 2026 the reference code runs nothing else; the other rates, the RBDS framing and the QPSK variants below are kept on the repository's `experimental-qpsk` branch, for comparison on the same simulator presets and on the bench.
 
 | Option | Night, two sky paths: groups / PS / RT | Disturbed night: groups / PS / RT | Night leak, median | Verdict |
 | --- | --- | --- | --- | --- |
@@ -350,6 +350,8 @@ Flat program, 15 degrees (the version 0.1 setting), mean C/N 30 dB. The leak col
 RBDS groups are slower because every group repeats the PI and a basic group carries only 2 name characters. On FM the PI repeat lets a radio check an alternate frequency within one block; PMDS's alternate frequency is an FM translator with its own RDS, so the repeat buys nothing here. A 23.4 bit/s option was also tried and dropped: it lost most groups in fast flutter.
 
 The bit rate also sets where the synchronous-detector tone lands, at twice the rate: 93.75 Hz at 46.875 bit/s, 187.5 Hz at the adopted rate, 375 Hz at 187.5 bit/s. Ears and small speakers are much less sensitive at the low end, which is a point for a 46.875 bit/s profile; the BBC's 25 bit/s system put its tone at 50 Hz.
+
+**QPSK (November 2026).** Two streams in quadrature on the same phase, tried at 187.5 bit/s and at 93.75 bit/s with a lower deviation, and a differential form, all on the experimental branch (its `docs/QPSK_Experiment.md`). In simulation they measured 3.9 to 8 dB quieter, A-weighted, but on the HDR-16 BPSK at 8.6 degrees, 187.5 bit/s QPSK at 8.6 and 93.75 bit/s QPSK at 6.8 sounded the same; the QPSK sound changes with every symbol, which the ear may hear as roughness. Only BPSK at 46.875 bit/s sounded lower. On the bench 187.5 bit/s QPSK at 6.8 degrees ran 94% clean blocks overnight at 37 to 40 dB C/N, where BPSK at 8.6 ran about 99%. Not adopted: no audible gain, and less robust.
 
 ## Revision history
 
@@ -366,4 +368,5 @@ The bit rate also sets where the synchronous-detector tone lands, at twice the r
 | 0.2 | Nov 23, 2026 | This specification is now under CC BY 4.0 (previously it fell under the repository's GPL 3.0); the logos are gone from the repository. Section 12: the trademark remains open. Released as v0.2.0 and archived on Zenodo (DOI 10.5281/zenodo.24481661) and Software Heritage |
 | 0.2 | Nov 28, 2026 | Section 2: two more items of prior art, iBiquity and NAB FASTROAD's AM Digital Data Service (2010) and the data service of the C-QuAMv2 AM stereo system (2026) |
 | 0.2 | Nov 30, 2026 | RT+ item running and item toggle defined for receivers, and the clock's ranges (sections 5 and 9); PS spaces kept as given (section 6); an alert that changes level starts its text again (section 8). Reference code fixes to match: the decoders (Python and C) clear the RT+ artist and title as above and ignore a clock group out of range; the encoder keeps PS spaces, restarts alert text on a change of level, and sends a given clock time with its own time zone; the C front end checks a sample rate's filter size before building the filter |
+| 0.2 | Nov 30, 2026 | The reference encoder and decoders run 93.75 bit/s with compact framing only and refuse any other rate; the other rates, the RBDS framing and the QPSK variants stay on the experimental branch (sections 1 and 9, Appendix B, which also records the QPSK results) |
 | 0.1 | Nov 5, 2026 | First draft |

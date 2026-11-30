@@ -12,8 +12,7 @@ from pmds.Encoder at 8.6 degrees, noise for 40 dB C/N) goes in where the dongle 
 receiver's 960 ksps, into all-mode-receiver's own AMReceiver with the PMDS add-on attached the
 way the tuner attaches it. Then the station data the tuner shows must be right: call letters,
 name, RadioText, the alert, and the receiver must never mistake the data for a C-QUAM stereo
-pilot, before or after PMDS syncs. Runs 93.75 bit/s (with and without an alert) and the slow 23.4375 bit/s, where the
-add-on's own 1 Hz carrier lock matters. Runs faster than real time.
+pilot, before or after PMDS syncs. Runs with and without an alert, faster than real time.
 
 Needs GNU Radio and a copy of all-mode-receiver: --radio, or the ALL_MODE_RECEIVER
 environment variable, or a folder named all-mode-receiver beside this repository. Without
@@ -41,10 +40,10 @@ def check(name, ok, detail):
     print(f"  {'ok  ' if ok else 'FAIL'} {name:44s} {detail}")
 
 
-def station(secs, bit_rate, alert, fs=48000):
+def station(secs, alert, fs=48000):
     """The station at 48 kHz complex baseband: 1 + 0.5 sin(1 kHz), with PMDS on its phase."""
     from pmds.encoder import Encoder
-    e = Encoder(samp_rate=fs, deviation=8.6, bit_rate=bit_rate, call='WAMD', ps='AM 1650',
+    e = Encoder(samp_rate=fs, deviation=8.6, call='WAMD', ps='AM 1650',
                 rt='Hello, AM radio', rt_file='', alert=alert, alert_text=ALERT_TEXT,
                 facility_id=73977)
     e.quiet = True
@@ -53,7 +52,7 @@ def station(secs, bit_rate, alert, fs=48000):
     return e.modulate(carrier)
 
 
-def run(bit_rate, secs, alert=0):
+def run(secs, alert=0):
     from gnuradio import gr, blocks, analog, filter
     from radio.am import AMReceiver
     import radio.addons
@@ -66,7 +65,7 @@ def run(bit_rate, secs, alert=0):
         def load(self):
             return pmds_addon.Addon
     radio.addons._entry_points = lambda: [EntryPoint()]
-    x = station(secs, bit_rate, alert)
+    x = station(secs, alert)
 
     class Dongle(gr.hier_block2):
         """The station where the dongle would be: 960 ksps, 20 kHz below the tuned LO, noise."""
@@ -130,14 +129,13 @@ def run(bit_rate, secs, alert=0):
         time.sleep(0.02)
     rx._update_addons(time.monotonic())
     a = rx.addons[0] if rx.addons else None
-    print(f"PMDS at {bit_rate:g} bit/s{', alert on' if alert else ''}: {secs:.0f} s of station "
+    print(f"PMDS{', alert on' if alert else ''}: {secs:.0f} s of station "
           f"in {time.monotonic() - t0:.0f} s")
     check('the add-on attached to the AM receiver', a is not None and a.alive,
           'PMDS' if a is not None else 'not attached')
     if a is None:
         return
-    check('in sync, at the right rate', rx.rds_synced and rx.station.get('bit_rate') == bit_rate,
-          f"synced {rx.rds_synced}, {rx.station.get('bit_rate')} bit/s")
+    check('in sync', rx.rds_synced, f"synced {rx.rds_synced}")
     check('call letters', (rx.rds_pi, rx.rds_call) == (callsign_to_pi('WAMD'), 'WAMD'),
           f"PI {rx.rds_pi if rx.rds_pi is None else format(rx.rds_pi, '04X')} {rx.rds_call}")
     check('station name', rx.rds_ps == 'AM 1650 ', repr(rx.rds_ps))
@@ -146,12 +144,12 @@ def run(bit_rate, secs, alert=0):
     check('the alert', rx.station.get('alert', 0) == alert, f"alert {rx.station.get('alert')}")
     check('blocks lost', rx.rds_bler < 5, f"{rx.rds_bler:.0f}%")
     # the tuner's pilot test (a steady tone at exactly 25 Hz, well clear of its surroundings)
-    # must not take the data for a C-QUAM pilot at any rate, 23.4375 bit/s included
+    # must not take the data for a C-QUAM pilot
     check('no stereo from the data, ever', stereo_last is None,
           'never stereo' if stereo_last is None else
           f"stereo at {stereo_last - t0:.1f} s" + (f" (PMDS synced at {synced_at - t0:.1f} s)" if synced_at else ''))
     check("the add-on's line and meter for the window",
-          f"{bit_rate:g} bit/s" in a.readout() and a.meter()[0] == 'PMDS data', a.readout()[:60])
+          a.readout().startswith('PMDS synced') and a.meter()[0] == 'PMDS data', a.readout()[:60])
 
 
 def main():
@@ -169,9 +167,8 @@ def main():
         return 0
     sys.path.insert(0, os.path.abspath(a.radio))
     print('GNU Radio', gr.version(), '| all-mode-receiver at', os.path.abspath(a.radio))
-    run(93.75, 30)
-    run(93.75, 30, alert=2)
-    run(23.4375, 90)
+    run(30)
+    run(30, alert=2)
     print('\nAll passed.' if not failed else f'\n{failed} failed.')
     return 1 if failed else 0
 

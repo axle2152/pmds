@@ -27,6 +27,7 @@ PMDS self-test, no GNU Radio needed:  python tests/test_pmds.py   (or pytest)
                station before goes; another station's groups on the channel (a short visit,
                an extended group, RadioText) never show under this station's name
   sample rate  the encoder refuses a sample rate that puts the bit rate out of tolerance
+  one rate     encoder and decoder run 93.75 bit/s only and refuse any other rate
   fields       the clock group follows the given time's zone; a clock group out of range is
                ignored; RT+ "item running" off clears artist and title, and a new item toggle
                clears the last item's; PS keeps its spaces; an alert that changes level starts
@@ -126,7 +127,7 @@ def test_slips():
     got = {}
     for slip in (False, True):
         d = Demodulator(fs, 93.75)
-        d.compact.SLIP_SEARCH = d.rbds.SLIP_SEARCH = slip
+        d.compact.SLIP_SEARCH = slip
         for k in range(0, len(z), 3000):
             d.process(z[k:k + 3000])
         got[slip] = (d.compact.groups, d.compact.slips_found)
@@ -143,7 +144,7 @@ def test_alert_in_rt():
     e.quiet = True
     d = Demodulator(fs, 93.75)
     seen = []
-    d.log = lambda fr, kind, f: seen.append((kind, f.get('alert'))) if fr.fmt == 'compact' else None
+    d.log = lambda fr, kind, f: seen.append((kind, f.get('alert')))
     for _ in range(20):
         d.process(e.modulate(np.ones(fs, np.complex64)))
     assert d.compact.alert == 2, d.compact.alert
@@ -376,8 +377,17 @@ def test_alert_escalation():
     assert (kind, b2 & 3, text) == ('rt0', 2, pages[0][:4]), (kind, b2 & 3, text)
 
 
-def test_default_rate():
-    assert Demodulator().bit_rate == 93.75
+def test_one_rate():
+    # 93.75 bit/s BPSK only: other rates are on the experimental-qpsk branch
+    assert Demodulator().bit_rate == 93.75 and Encoder().bit_rate == 93.75
+    assert len(Demodulator().framers) == 1
+    for make in (lambda: Demodulator(6000, 46.875), lambda: Encoder(bit_rate=187.5)):
+        try:
+            make()
+        except ValueError as e:
+            assert 'experimental-qpsk' in str(e), e
+        else:
+            raise AssertionError('another bit rate was accepted')
 
 
 def test_sketch_copy():
@@ -389,6 +399,6 @@ def test_sketch_copy():
 if __name__ == '__main__':
     for t in (test_check_code, test_vectors, test_loopback, test_slips, test_clock_offset, test_alert_in_rt,
               test_alert_needs_two, test_one_station, test_sample_rate, test_clock_zone, test_ext_fields,
-              test_ps_spaces, test_alert_escalation, test_default_rate, test_sketch_copy):
+              test_ps_spaces, test_alert_escalation, test_one_rate, test_sketch_copy):
         t()
         print('ok  ', t.__name__)

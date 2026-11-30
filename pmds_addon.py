@@ -19,12 +19,10 @@ radio. The tuner finds it through the all_mode_receiver.addons entry point in py
 
 The data path, on the AM receiver's channel (48 kHz, before its own carrier lock):
   carrier PLL   about 1 Hz, below where the data has its energy. The AM receiver's own
-                4 Hz lock (set for C-QUAM) would follow and cancel part of the slow rates' data.
-  data channel  low-pass to 500 Hz (187.5 bit/s data is within about +/-400 Hz), decimated
-                by 8 to 6000 Hz
-  decoders      one PmdsDecoder per bit rate (23.4375, 46.875, 93.75, 187.5 bit/s), each
-                framing the bits both ways (compact and RBDS-native); whichever holds block
-                sync reports the station
+                4 Hz lock (set for C-QUAM) would follow and cancel part of the data.
+  data channel  low-pass to 500 Hz (the data is within about +/-200 Hz), decimated by 8 to
+                6000 Hz
+  decoder       one PmdsDecoder, 93.75 bit/s BPSK
 
 PmdsDecoder, data_path() and the constants are also what pmds_check.py and
 pmds_channel_test.py use, so the bench tools decode exactly as the tuner does.
@@ -38,44 +36,40 @@ from gnuradio.filter import firdes
 from pmds.codec import pi_to_callsign
 from pmds.demod import Demodulator
 
-PMDS_FS    = 6000                             # data path sample rate: 32 samples per bit at 187.5 bit/s
-PMDS_RATES = (23.4375, 46.875, 93.75, 187.5)
-PLL_HZ     = 1.0                              # carrier PLL; a 4 Hz one follows (and eats) the slow rate's data
+PMDS_FS    = 6000                             # data path sample rate: 64 samples per bit
+PLL_HZ     = 1.0                              # carrier PLL; a 4 Hz one follows (and eats) part of the data
 PLL_PULL_HZ = 60.0                            # how far off frequency the PLL will pull in
 
 
 # ---------------------------------------------------------------------------
 # PMDS decoder block
 # ---------------------------------------------------------------------------
-# One PmdsDecoder per bit rate. The signal processing and both framers are pmds.Demodulator
-# (pmds/demod.py, pmds/framer.py); this is the GNU Radio block around it.
+# The signal processing and the framer are pmds.Demodulator (pmds/demod.py, pmds/framer.py);
+# this is the GNU Radio block around it.
 
 class PmdsDecoder(Demodulator, gr.sync_block):
     """pmds.Demodulator as a GNU Radio sink: complex in at fs, carrier on the real axis."""
 
-    def __init__(self, fs=6000, bit_rate=46.875):
-        gr.sync_block.__init__(self, name='PMDS decoder %g' % bit_rate,
-                               in_sig=[np.complex64], out_sig=None)
-        Demodulator.__init__(self, fs, bit_rate)
+    def __init__(self, fs=6000):
+        gr.sync_block.__init__(self, name='PMDS decoder', in_sig=[np.complex64], out_sig=None)
+        Demodulator.__init__(self, fs)
 
     def work(self, input_items, output_items):
         return self.process(input_items[0])
 
 
-def data_path(tb, src, ch_rate, rates=PMDS_RATES):
+def data_path(tb, src, ch_rate):
     """Build the PMDS data path on a channel at ch_rate (a multiple of 6000 Hz, carrier near
-    0 Hz) and connect it: tb.connect(src, PLL, data channel, decoders). Returns
-    (pll, data_lp, decoders)."""
+    0 Hz) and connect it: tb.connect(src, PLL, data channel, decoder). Returns
+    (pll, data_lp, decoder)."""
     pll = analog.pll_carriertracking_cc(2 * math.pi * PLL_HZ / ch_rate,
                                         2 * math.pi * PLL_PULL_HZ / ch_rate,
                                         -2 * math.pi * PLL_PULL_HZ / ch_rate)
     taps = firdes.low_pass(1.0, ch_rate, 500.0, 300.0, filter.window.WIN_HAMMING)
     lp = filter.fir_filter_ccf(int(ch_rate) // PMDS_FS, taps)
-    decs = [PmdsDecoder(PMDS_FS, r) for r in rates]
-    tb.connect(src, pll, lp)
-    for d in decs:
-        tb.connect(lp, d)
-    return pll, lp, decs
+    dec = PmdsDecoder(PMDS_FS)
+    tb.connect(src, pll, lp, dec)
+    return pll, lp, dec
 
 
 # ---------------------------------------------------------------------------
@@ -88,26 +82,21 @@ class Addon:
     NAME = 'PMDS'
 
     def __init__(self, rx):
-        self.pll, self.lp, self.pmds = data_path(rx, rx.addon_tap(), rx.ch_rate)
+        self.pll, self.lp, self.decoder = data_path(rx, rx.addon_tap(), rx.ch_rate)
         self._pi, self._call = None, None
 
     # ---- what the PMDS data monitor (pmds_monitor.py) uses ----
-    def pmds_framers(self):
-        return [f for d in self.pmds for f in d.framers]
-
     def set_pmds_strict(self, on):
         """Strict: no error correction, so the block counts show the raw channel."""
-        for d in self.pmds:
-            d.set_strict(on)
+        self.decoder.set_strict(on)
 
     def pmds_best(self):
-        """The framer that holds sync, or heard a group last."""
-        return max(self.pmds_framers(), key=lambda f: (f.synced, f.last_group_t))
+        """The framer: block counts, the station on show, the group log."""
+        return self.decoder.best()
 
     # ---- the add-on interface ----
     def reset(self):
-        for d in self.pmds:
-            d.reset()
+        self.decoder.reset()
 
     def update(self, now):
         best = self.pmds_best()
@@ -118,8 +107,7 @@ class Addon:
         # and a pilot it hears always wins. That way a false PMDS sync on a real C-QUAM station,
         # whose L-R sits on the same phase (bass panned to one side puts plenty in PMDS's band),
         # can't cost the station its stereo.
-        out = dict(synced=best.synced, rate=best.rate(), bler=best.bler(),
-                   bit_rate=best.bit_rate, format=best.fmt, fixed=best.fixed(),
+        out = dict(synced=best.synced, rate=best.rate(), bler=best.bler(), fixed=best.fixed(),
                    dev_deg=best.dev_deg(), snr_db=best.snr_db(), cn_db=best.cn_db())
         if best.pi is not None:
             if best.pi != self._pi:
@@ -133,13 +121,13 @@ class Addon:
     def readout(self):
         best = self.pmds_best()
         if best.last_group_t < 0 and not best.synced:
-            return 'PMDS: searching (23.4 to 187.5 bit/s, compact and RBDS)'
+            return 'PMDS: searching'
         cn = best.cn_db()
         song = ' / '.join(x for x in (best.artist, best.title) if x)
         extra = '   '.join(x for x in (
             f"facility {best.facility_id}" if best.facility_id else '',
             f"RT+ {song}" if song else '') if x)
-        return (f"PMDS {'synced' if best.synced else 'lost'} {best.fmt} {best.bit_rate:g} bit/s   "
+        return (f"PMDS {'synced' if best.synced else 'lost'}   "
                 f"data {best.dev_deg():4.1f} deg  SNR {best.snr_db():4.1f} dB  "
                 f"C/N {'--' if cn is None else f'{cn:.1f} dB'} in-band   {best.fixed():3.0f}% fixed"
                 + (f"   {extra}" if extra else ''))

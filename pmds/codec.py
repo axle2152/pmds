@@ -20,7 +20,7 @@ pmds.demod handle the waveform.
 Compact blocks and groups
   block  = 36 data bits + 11 check bits, MSB first. check = CRC(g = 0x8CF) XOR offset word;
            the offset says which block it is, which also gives the receiver block sync.
-  group  = 2 blocks = 94 bits (1.0 s at 93.75 bit/s, 2.0 s at 46.875, 4.0 s at 23.4375)
+  group  = 2 blocks = 94 bits, 1.003 s at the bit rate, 93.75 bit/s
 
   core   b1 [0x185]: PI 16 | PTY 5 | TP 1 | TA 1 | AF 1 | SEG 1 | ALERT 1 | spare 10
          b2 [0x3CB]: PS chars 4*SEG .. 4*SEG+3 (4 x 8 bits) | spare 4
@@ -43,10 +43,6 @@ Compact blocks and groups
   or 30 (Emergency Test); RadioText groups carry the level itself. Extended groups pause during
   an alert, so every group on the air then says so.
 
-RBDS-native framing (kept for bench comparison): real RBDS groups, bit for bit: 26-bit blocks
-(16 data + 10 check, the RDS code and offset words A, B, C, D), 104-bit groups. Group 0A (PI,
-PTY, TP, TA, M/S, 2 PS characters) and 2A (RadioText, 4 characters).
-
 Characters: the RDS/RBDS basic character set (IEC 62106, the G0 code table; the same table
 RBDS uses), 8 bits each. 0x0D ends a RadioText shorter than 64 characters. Characters outside
 the table lose their accent if the plain letter is in it, otherwise become a space.
@@ -59,6 +55,8 @@ import unicodedata
 
 import numpy as np
 
+BIT_RATE = 93.75                              # bit/s: the one rate (other rates and framings are
+                                              # on the experimental-qpsk branch)
 POLY = 0x8CF                                  # x^11 + x^7 + x^6 + x^3 + x^2 + x + 1, dmin 4 at 47 bits
 OFFSET = {'core1': 0x185, 'core2': 0x3CB, 'rt1': 0x066, 'rt2': 0x1BF, 'ext1': 0x03D, 'ext2': 0x007}
 END = 0x0D                                    # RDS: carriage return ends a RadioText
@@ -316,55 +314,3 @@ def rtplus_tags(text, artist=None, title=None):
 
 def blocks_to_bits(blocks, nbits=47):
     return np.array([(b >> (nbits - 1 - i)) & 1 for b in blocks for i in range(nbits)], dtype=np.int8)
-
-
-# ---- RBDS (IEC 62106 / NRSC-4) block coding and groups -----------------------------------
-RDS_POLY = 0x5B9                               # x^10 + x^8 + x^7 + x^5 + x^4 + x^3 + 1
-RDS_OFFSET = {'A': 0x0FC, 'B': 0x198, 'C': 0x168, 'Cp': 0x350, 'D': 0x1B4}
-
-
-def rds_crc(info16):
-    v = info16 << 10
-    for i in range(25, 9, -1):
-        if v >> i & 1:
-            v ^= RDS_POLY << (i - 10)
-    return v
-
-
-def rds_syndrome(block26):
-    v = block26
-    for i in range(25, 9, -1):
-        if v >> i & 1:
-            v ^= RDS_POLY << (i - 10)
-    return v
-
-
-def rds_block(info16, offset):
-    return ((info16 & 0xFFFF) << 10) | (rds_crc(info16 & 0xFFFF) ^ RDS_OFFSET[offset])
-
-
-def rbds_0a(pi, pty, tp, ta, ms, seg, ps_codes, di=0):
-    """Group 0A: PI, PTY, TP, TA, M/S, decoder ID bit, 2 PS characters; no AF list (224/205)."""
-    ps = (list(ps_codes) + [0x20] * 8)[:8]
-    b = (0 << 12) | (0 << 11) | ((tp & 1) << 10) | ((pty & 31) << 5) | ((ta & 1) << 4) | ((ms & 1) << 3) \
-        | ((di & 1) << 2) | (seg & 3)
-    return [rds_block(pi, 'A'), rds_block(b, 'B'), rds_block((224 << 8) | 205, 'C'),
-            rds_block((ps[2 * seg] << 8) | ps[2 * seg + 1], 'D')]
-
-
-def rbds_rt_segments(rt_codes, max_len=RT_MAX):
-    codes = list(rt_codes)[:max(0, min(int(max_len), RT_MAX))]
-    if not codes:
-        return []
-    if len(codes) < RT_MAX:
-        codes.append(END)
-    codes += [0x20] * (-len(codes) % 4)
-    return [codes[i:i + 4] for i in range(0, len(codes), 4)]
-
-
-def rbds_2a(pi, pty, tp, ab, seg, chars4):
-    """Group 2A: 4 RadioText characters, segment 0-15, text A/B flag."""
-    c = (list(chars4) + [0x20] * 4)[:4]
-    b = (2 << 12) | (0 << 11) | ((tp & 1) << 10) | ((pty & 31) << 5) | ((ab & 1) << 4) | (seg & 15)
-    return [rds_block(pi, 'A'), rds_block(b, 'B'), rds_block((c[0] << 8) | c[1], 'C'),
-            rds_block((c[2] << 8) | c[3], 'D')]

@@ -11,11 +11,12 @@
 # either express or implied. See the License for the specific language governing permissions
 # and limitations under the License.
 """
-PMDS framers: block sync, single-bit correction and group parsing, for one framing each.
+PMDS framer: block sync, single-bit correction and group parsing.
 
-A demodulator (pmds.demod) recovers bits and feeds each one to two framers at once: the compact
-PMDS format and RBDS-native groups. Whichever framer holds block sync is the one a receiver
-shows; the other one just never finds sync.
+A demodulator (pmds.demod) recovers bits and feeds each one to its framer, which finds the
+47-bit blocks by their offset words, repairs at most one bit per block, and reads the groups.
+Framer holds what block sync and the station rules need; CompactFramer adds the PMDS group
+layouts (pmds.codec).
 
 One station at a time. With several PMDS stations on one channel at night, the decoder hears
 each in turn as they fade, so everything shown is tied to one PI:
@@ -30,7 +31,7 @@ each in turn as they fade, so everything shown is tied to one PI:
 """
 from collections import deque
 
-from .codec import G0, END, OFFSET, syndrome, RDS_OFFSET, rds_syndrome, af_freq, AF_MAX
+from .codec import G0, END, OFFSET, syndrome, af_freq, AF_MAX
 
 
 def _bytes(v, n):
@@ -42,8 +43,8 @@ def _text(codes):
 
 
 class Framer:
-    """Block sync, single-bit correction and group parsing for one framing. Read the public
-    fields from any thread; the stats copy their deques before reading them."""
+    """Block sync, single-bit correction and the station rules. Read the public fields from
+    any thread; the stats copy their deques before reading them."""
     LOSE_SYNC = (7, 10)       # 7 bad blocks out of the last 10: start looking again
     SLIP_SEARCH = True        # while in sync, watch for blocks that have slipped off the boundaries
     SLIP_AFTER = 2            # lost blocks in a row before a slipped position may take over
@@ -51,7 +52,7 @@ class Framer:
     ALERT_WINDOW = 5          # the two groups that start an alert: at most this many group times apart
     RT_WAIT = 8               # RadioText groups kept waiting for a core group, at most
     CLOCK_MAX_OFFSET = 28     # a clock group's local offset beyond this many half hours is ignored
-    fmt, N, GROUP_BITS = '', 0, 0
+    N, GROUP_BITS = 0, 0
 
     def __init__(self, dec):
         self.dec = dec
@@ -230,7 +231,7 @@ class Framer:
         for k in [k for k in self.slips if k <= nb - self.N]:
             del self.slips[k]
 
-    # ---- groups: the parts both framings share ----
+    # ---- groups: the station on show ----
     def _station(self, pi, later=None):
         """Is this group from the station on show? A PI is taken once two groups in a row
         carry it, and everything shown for the previous station goes then. later: what the
@@ -312,8 +313,8 @@ class Framer:
 
 
 class CompactFramer(Framer):
-    """Our compact format: 36 + 11 bit blocks, two blocks to a group."""
-    fmt, N, K, GROUP_BITS = 'compact', 47, 11, 94
+    """The PMDS format: 36 + 11 bit blocks, two blocks to a group."""
+    N, K, GROUP_BITS = 47, 11, 94
     OFFSET = OFFSET
     KIND = {v: k for k, v in OFFSET.items()}
     SINGLE = {syndrome(1 << j): j for j in range(47)}
@@ -434,75 +435,3 @@ class CompactFramer(Framer):
                 self.artist = part
             elif ct == 1 and part:
                 self.title = part
-
-
-class RbdsFramer(Framer):
-    """Real RBDS: 16 + 10 bit blocks A, B, C (or C'), D; groups 0A/0B and 2A parsed."""
-    fmt, N, K, GROUP_BITS = 'rbds', 26, 10, 104
-    OFFSET = RDS_OFFSET
-    KIND = {v: k for k, v in RDS_OFFSET.items()}
-    SINGLE = {rds_syndrome(1 << j): j for j in range(26)}
-    _NEXT = {'A': ('B',), 'B': ('C', 'Cp'), 'C': ('D',), 'Cp': ('D',), 'D': ('A',)}
-
-    @staticmethod
-    def syndrome(v):
-        return rds_syndrome(v)
-
-    @classmethod
-    def after(cls, kind):
-        return cls._NEXT[kind]
-
-    def _miss(self):
-        # a lost block still moves the position on, so the rest of the group lines up
-        if not self._expect:
-            return
-        x = self._expect[0]
-        self._expect = self.after(x)
-        if x == 'D':
-            self._finish()
-
-    def _take(self, kind, data, fixed):
-        self._expect = self.after(kind)
-        if kind == 'A':
-            self._group = {}
-        g = self._group
-        g[kind] = data
-        g['fixed'] = g.get('fixed', False) or fixed
-        if kind == 'D':
-            self._finish()
-
-    def _finish(self):
-        g, self._group = self._group, {}
-        b = g.get('B')
-        pi = g.get('A', g.get('Cp'))
-        if b is None or pi is None:
-            return
-        fixed = g.get('fixed', False)
-        gt, ver, tp, pty, low = (b >> 12) & 15, (b >> 11) & 1, (b >> 10) & 1, (b >> 5) & 31, b & 31
-        name = '%d%s' % (gt, 'AB'[ver])
-        if gt == 0:                                   # counted only when it carries usable data,
-            seg = low & 3                             # the same rule as a compact group
-            d = g.get('D')
-            if d is None:
-                return
-            self._counted()
-            part = _text(_bytes(d, 2))
-
-            def show():
-                if self._ps(seg, part, 4, fixed):
-                    self.pty, self.tp, self.ta = pty, tp, (low >> 4) & 1
-                self._alert_seen(pty in (30, 31), 2 if pty == 31 else 1)
-            if self._station(pi, show):
-                show()
-            self._log('core', dict(pi=pi, seg=seg, half=part, fixed=fixed, ps=self.ps, pty=pty, tp=tp,
-                                   ta=(low >> 4) & 1, alert=1 if pty in (30, 31) else 0, group=name))
-        elif gt == 2 and ver == 0 and 'C' in g and 'D' in g:
-            self._counted()
-            seg, ab = low & 15, (low >> 4) & 1
-            codes = _bytes(g['C'], 2) + _bytes(g['D'], 2)
-            if self._station(pi, lambda: self._rt(seg, ab, codes, 16)):
-                self._rt(seg, ab, codes, 16)
-            self._log('rt', dict(seg=seg, ab=ab, fixed=fixed, text=_text(codes), rt=self.rt, group=name))
-        elif 'D' in g:
-            self._counted()
-            self._log(name, dict(d1=b, d2=g['D'], fixed=fixed))

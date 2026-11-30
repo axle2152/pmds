@@ -11,11 +11,11 @@
 # either express or implied. See the License for the specific language governing permissions
 # and limitations under the License.
 """
-PMDS demodulator: bits from the carrier's phase, then both framers, with no GNU Radio dependency.
+PMDS demodulator: bits from the carrier's phase, then the framer, with no GNU Radio dependency.
 
 Input: complex baseband with the carrier locked onto the real axis (a slow, about 1 Hz carrier
-PLL ahead of this, then low-passed to about +/-500 Hz and decimated to fs). One Demodulator
-per bit rate.
+PLL ahead of this, then low-passed to about +/-500 Hz and decimated to fs). BPSK at 93.75
+bit/s only; other rates and modulations are on the experimental-qpsk branch.
 
 The carrier's phase is measured against a local carrier reference (averaged over the last 4
 bits, so fading faster than the 1 Hz PLL can follow is taken out, and the program's own AM
@@ -26,21 +26,22 @@ finds how much of the envelope and of its slope shows in the phase, and subtract
 a matched filter for the one-sine-per-bit biphase, bit timing from the phase with the most
 matched-filter energy (tracks clock drift between the transmitter and the receiver, either
 way), then block sync on the offset words (following bit slips from dropped samples or timing
-jumps), single-bit correction where the block type is known, and the group fields, for both
-framings (pmds.framer). cn_db() gives the C/N the data sees. set_strict(True) turns the
-correction off.
+jumps), single-bit correction where the block type is known, and the group fields (pmds.framer).
+cn_db() gives the C/N the data sees. set_strict(True) turns the correction off.
 """
 import math
 
 import numpy as np
 
-from .framer import CompactFramer, RbdsFramer
+from .codec import BIT_RATE
+from .framer import CompactFramer
 
 
 class Demodulator:
-    """Station data from the carrier-locked channel at fs (complex, carrier on the real axis),
-    one bit rate per instance, both framings at once. The matched filter's template is
-    zero-mean, so a slow phase error left by the carrier PLL barely registers."""
+    """Station data from the carrier-locked channel at fs (complex, carrier on the real axis).
+    The matched filter's template is zero-mean, so a slow phase error left by the carrier PLL
+    barely registers. bit_rate is there so an old script asking for another rate is told why
+    it can't have one."""
 
     E_ALPHA   = 1 / 16.0      # timing energy average, per bit
     SWITCH    = 1.15          # another timing phase must beat the current one by this much
@@ -51,16 +52,18 @@ class Demodulator:
     CANCEL_RIDGE = 1e-4       # keeps the fit quiet when there is no program to fit
     CANCEL_FLOOR = 0.05       # a fit that explains less of the phase's power than this share is noise
 
-    def __init__(self, fs=6000, bit_rate=93.75):
-        self.fs, self.bit_rate = float(fs), float(bit_rate)
+    def __init__(self, fs=6000, bit_rate=BIT_RATE):
+        if float(bit_rate) != BIT_RATE:
+            raise ValueError('PMDS runs at %g bit/s only (asked for %g); other rates are on the '
+                             'experimental-qpsk branch' % (BIT_RATE, float(bit_rate)))
+        self.fs, self.bit_rate = float(fs), BIT_RATE
         self.spb = int(round(self.fs / self.bit_rate))
         n = self.spb
         self._tmpl = np.sin(2 * np.pi * np.arange(n) / n) / (n / 2.0)   # a clean bit reads +/- its peak phase
         self._reset_req = False
         self.log = None                           # optional log(framer, kind, fields) per group
         self.compact = CompactFramer(self)
-        self.rbds = RbdsFramer(self)
-        self.framers = (self.compact, self.rbds)
+        self.framers = (self.compact,)
         self._clear()
 
     def reset(self):
@@ -88,11 +91,11 @@ class Demodulator:
         for f in self.framers:
             f.reset()
 
-    # ---- the framer currently worth showing, and its fields ----
+    # ---- the framer and its fields ----
     def best(self):
-        return max(self.framers, key=lambda f: (f.synced, f.last_group_t))
+        return self.compact
 
-    # the best framer's fields, so a decoder reads like one framer
+    # the framer's fields, so a decoder reads like a framer
     synced = property(lambda self: self.best().synced)
     pi = property(lambda self: self.best().pi)
     ps = property(lambda self: self.best().ps)
@@ -103,7 +106,6 @@ class Demodulator:
     alert = property(lambda self: self.best().alert)
     groups = property(lambda self: self.best().groups)
     last_group_t = property(lambda self: self.best().last_group_t)
-    fmt = property(lambda self: self.best().fmt)
 
     def rate(self):
         return self.best().rate()

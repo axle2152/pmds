@@ -98,7 +98,7 @@ def py_decode(z):
         bits.append((round(d._t * FS), 1 if v > 0 else 0))
         orig(v)
     d._bit = hook
-    d.log = lambda fr, kind, f: groups.append((kind, round(fr.now() * FS))) if fr.fmt == 'compact' else None
+    d.log = lambda fr, kind, f: groups.append((kind, round(fr.now() * FS)))
     for k in range(0, len(z), 1000):
         d.process(z[k:k + 1000])
     return d.compact, bits, groups
