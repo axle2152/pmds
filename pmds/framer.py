@@ -38,8 +38,10 @@ def _bytes(v, n):
     return [(v >> (8 * (n - 1 - i))) & 0xFF for i in range(n)]
 
 
-def _text(codes):
-    return ''.join(G0[c] or ' ' for c in codes)
+def _text(codes, keep_end=False):
+    """G0 codes as text, an undefined code as a space. keep_end: the RadioText end mark (0x0D)
+    stays '\\r', so a log can show where the text ends."""
+    return ''.join('\r' if keep_end and c == END else G0[c] or ' ' for c in codes)
 
 
 class Framer:
@@ -366,7 +368,8 @@ class CompactFramer(Framer):
             del self._rt_wait[:-self.RT_WAIT]               # the last one if nothing has slipped since,
             if self._ours:                                  # or else the next one
                 self._release()
-            self._log('rt', dict(seg=seg, ab=ab, fixed=fixed, text=_text(codes), rt=self.rt, alert=level))
+            self._log('rt', dict(seg=seg, ab=ab, fixed=fixed, text=_text(codes, keep_end=True), rt=self.rt,
+                                 alert=level))
         elif kind == 'ext':
             self._ext(d1 >> 20, (d1 >> 16) & 15, ((d1 & 0xFFFF) << 36) | d2, fixed)
         else:

@@ -100,7 +100,8 @@ static void onEvent(void *ctx, const pmds_event *e)
     Serial.print(buf);
     printCodes(e->text, 8);
     Serial.print("\"");
-    if (e->level) Serial.print(e->level == 2 ? "  alert: emergency" : "  alert: test");
+    if (e->level == 1 || e->level == 2)       // 3 is reserved: no alert
+      Serial.print(e->level == 2 ? "  alert: emergency" : "  alert: test");
     break;
   case PMDS_EV_EXT:
     if (!e->ours) {
@@ -156,10 +157,10 @@ static long openWav(File &f, uint32_t *dataBytes)
   while (f.read(ck, 8) == 8) {
     uint32_t len = le32(ck + 4);
     if (!memcmp(ck, "fmt ", 4)) {
-      if (f.read(fmt, 16) != 16) return 0;
+      if (len < 16 || f.read(fmt, 16) != 16) return 0;   // a fmt chunk is at least 16 bytes
       if (le16(fmt) != 1 || le16(fmt + 2) != 2 || le16(fmt + 14) != 16) return 0;
       rate = le32(fmt + 4);
-      f.seek(f.position() + len - 16 + (len & 1));
+      f.seek(f.position() + (len - 16) + (len & 1));
     } else if (!memcmp(ck, "data", 4)) {
       *dataBytes = len;
       return rate;

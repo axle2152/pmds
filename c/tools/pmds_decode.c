@@ -188,7 +188,10 @@ int main(int argc, char **argv)
         while (fread(ck, 1, 8, fp) == 8) {
             uint32_t len = le32(ck + 4);
             if (!memcmp(ck, "fmt ", 4)) {
-                if (fread(fmtb, 1, 16, fp) != 16) return 1;
+                if (len < 16 || fread(fmtb, 1, 16, fp) != 16) {   /* a fmt chunk is at least 16 bytes */
+                    fprintf(stderr, "%s: not a WAV file\n", path);
+                    return 1;
+                }
                 chans = le16(fmtb + 2);
                 rate = (long)le32(fmtb + 4);
                 bits = le16(fmtb + 14);

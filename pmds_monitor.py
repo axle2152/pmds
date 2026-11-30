@@ -111,8 +111,9 @@ class PmdsMonitor:
                 t, f['pi'], call, f['pty'], f['tp'], f['ta'],
                 '  ALERT' if f.get('alert') else '', f['seg'], f['half'], fix)
         elif kind == 'rt':
-            line = '%s rt  RT[%d] %s "%s"%s' % (t, f['seg'], 'AB'[f['ab']],
-                                               f['text'].replace('\r', '|'), fix)
+            level = {1: '  ALERT: test', 2: '  ALERT: emergency'}.get(f.get('alert'), '')
+            line = '%s rt  RT[%d] %s "%s"%s%s' % (t, f['seg'], 'AB'[f['ab']],
+                                                 f['text'].replace('\r', '|'), level, fix)
         elif kind == 'ext':
             line = '%s ext %s%s' % (t, f.get('info', ''), fix)
         else:
