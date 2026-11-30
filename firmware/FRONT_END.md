@@ -65,7 +65,7 @@ its lowest transmit gain.
 | U3, U4, U5 | MCP6022 | 3 | Op-amps |
 | Si5351A breakout | Adafruit 2045 or a clone | 1 | Powered from 3.3 V |
 | T1 | FT37-43, 15 turns bifilar | 1 | Winding instructions below |
-| L1, L2 | 5.6 µH | 2 | 4.7 or 6.8 µH also work |
+| L1, L2 | 5.6 µH | 2 | If 5.6 µH isn't to hand, use 6.8 µH: in simulation it's as flat across the band, with a little more signal and about 5 dB more rejection of shortwave. 4.7 µH also works, with less of both |
 | C1, C3 | 820 pF + 68 pF in parallel, C0G | 2 each | 888 pF |
 | C2 | 2.7 nF + 220 pF in parallel, C0G | 1 each | 2.92 nF |
 | C6 to C9 | 22 nF film | 4 | Sampling capacitors; use the same type for all four and, if a meter can measure them, the four closest in value: a mismatch unbalances I and Q |

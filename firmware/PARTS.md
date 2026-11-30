@@ -76,7 +76,7 @@ Toroids and magnet wire are easiest from ham suppliers such as Kits and Parts.
 | Ceramic capacitor kit, 10 pF to 100 nF (includes plenty of 100 nF for decoupling) | $10 |
 | Film capacitor kit, 1 nF to 1 µF (the mixer's sampling capacitors) | $12 |
 | Electrolytic capacitor kit, 1 µF to 1000 µF, 16 V or higher | $12 |
-| Axial inductor kit, 1 µH to 1 mH | $10 |
+| Axial inductor kit, 1 µH to 1 mH (the input filter needs two 5.6 µH; many kits skip that value, and 6.8 µH is the better stand-in) | $10 |
 | Ferrite bead assortment (through-hole) | $6 |
 
 ### C0G/NP0 capacitors
