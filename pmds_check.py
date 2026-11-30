@@ -32,6 +32,11 @@ from pmds.codec import pi_to_callsign
 from pmds_addon import data_path
 
 
+def _level(f):
+    """A RadioText group's alert level, when it signals one (3 is reserved: no alert)."""
+    return {1: '  alert: test', 2: '  alert: emergency'}.get(f.get('alert'), '')
+
+
 def show(fr, kind, f):
     t = '%7.1f s  %-7s %-6g' % (fr.now(), fr.fmt, fr.bit_rate)
     fix = ' (1 bit fixed)' if f.get('fixed') else ''
@@ -40,8 +45,8 @@ def show(fr, kind, f):
               % (t, f.get('group', 'core'), f['pi'], pi_to_callsign(f['pi']) or '----', f['pty'], f['tp'],
                  f['ta'], f['alert'], f['seg'], f['half'], fix))
     elif kind == 'rt':
-        print('%s %-4s seg %d %s  "%s"%s' % (t, f.get('group', 'rt'), f['seg'], 'AB'[f['ab']],
-                                             f['text'].replace('\r', '|'), fix))
+        print('%s %-4s seg %d %s  "%s"%s%s' % (t, f.get('group', 'rt'), f['seg'], 'AB'[f['ab']],
+                                               f['text'].replace('\r', '|'), _level(f), fix))
     elif kind == 'ext':
         print('%s ext  %s%s' % (t, f['info'], fix))
     else:

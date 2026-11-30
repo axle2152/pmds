@@ -27,6 +27,14 @@ PMDS self-test, no GNU Radio needed:  python tests/test_pmds.py   (or pytest)
                station before goes; another station's groups on the channel (a short visit,
                an extended group, RadioText) never show under this station's name
   sample rate  the encoder refuses a sample rate that puts the bit rate out of tolerance
+  alert pages  a test alert (PTY 30, level 1) shows as a test; a long alert text goes out in
+               pages of up to 64 characters broken between words, each page whole twice, the
+               A/B flag changing with each; an alert nobody confirms times out after 20 s
+  repairs      a repaired PS half or extended group shows only once a second copy agrees;
+               strict mode repairs nothing
+  reserved     reserved bits, RadioText alert level 3 and extended types 4 to 15 are ignored
+  text         an A/B change clears the RadioText, which then fills in segment order up to the
+               first gap; accents kept where G0 has the letter, dropped or spaced where not
   fields       the clock group follows the given time's zone; a clock group out of range is
                ignored; RT+ "item running" off clears artist and title, and a new item toggle
                clears the last item's; PS keeps its spaces; an alert that changes level starts
@@ -380,6 +388,145 @@ def test_default_rate():
     assert Demodulator().bit_rate == 93.75
 
 
+def _rt_groups(e, n):
+    """The next n RadioText groups the encoder sends, as (segment, A/B, level, 8 characters)."""
+    out = []
+    while len(out) < n:
+        kind, blocks, _ = e.next_group()
+        if kind.startswith('rt'):
+            b1, b2 = blocks[0] >> 11, blocks[1] >> 11
+            codes = [(b1 >> (8 * (3 - i))) & 0xFF for i in range(4)] + \
+                    [(b2 >> (4 + 8 * (3 - i))) & 0xFF for i in range(4)]
+            out.append(((b1 >> 33) & 7, (b1 >> 32) & 1, b2 & 3, codes))
+    return out
+
+
+def test_alert_pages():
+    text = ('Tornado warning for Fulton County until 9 PM. Take shelter now in a basement or an '
+            'interior room on the lowest floor. Stay away from windows. Leave mobile homes for a '
+            'sturdy building.')
+    e = _station('WAMD', 'AM 1650', 'x', alert=1, alert_text=text)
+    pages = e._alert_pages()
+    assert len(pages) == 3 and ' '.join(pages) == text, pages      # broken between words, nothing lost
+    assert all(len(codec.text_to_codes(p)) <= 64 for p in pages), [len(p) for p in pages]
+    sent = _rt_groups(e, 80)
+    assert all(level == 1 for _, _, level, _ in sent)                # a test: level 1 in every group
+    runs, cur = [], None                                             # runs of groups with one A/B flag
+    for seg, ab, _, codes in sent:
+        if cur is None or ab != cur[0]:
+            cur = [ab, []]
+            runs.append(cur)
+        cur[1].append((seg, codes))
+    for k, (ab, groups) in enumerate(runs[:len(pages)]):
+        segs = codec.rt_segments(codec.text_to_codes(pages[k]))
+        assert [g[0] for g in groups] == list(range(len(segs))) * 2, (k, [g[0] for g in groups])
+        assert [g[1] for g in groups] == segs * 2, k                 # the page, whole, twice
+        assert k == 0 or ab != runs[k - 1][0]
+    # and a receiver shows it as a test, with the text
+    dec, fr = _framer()
+    dec.feed(_groups(_station('WAMD', 'AM 1650', 'x', alert=1, alert_text='Short test text.'), 12))
+    assert (fr.alert, fr.pty, fr.rt) == (1, 30, 'Short test text.'), (fr.alert, fr.pty, fr.rt)
+
+
+def test_alert_timeout():
+    a = _station('WAMD', 'AM 1650', 'Ordinary text')
+    dec, fr = _framer()
+    dec.feed(_groups(a, 12))
+    ps = (codec.text_to_codes('AM 1650', True) + [0x20] * 8)[:8]
+    alarm = codec.blocks_to_bits(codec.core_group(0x55E3, 31, 0, 0, 0, 0, ps, 1))
+    dec.feed(np.concatenate((alarm, alarm)))
+    assert fr.alert == 2
+    rng = np.random.default_rng(7)                       # then the signal is gone: no group at all
+    dec.feed(rng.integers(0, 2, int(15 * 93.75)))
+    assert fr.alert == 2, 'timed out too soon'
+    dec.feed(rng.integers(0, 2, int(6 * 93.75)))         # 21 s with nothing to confirm it
+    assert fr.alert == 0, 'never timed out'
+
+
+def _flip(blocks, i, bit):
+    """The group with one bit of block i flipped (bit 0 is the last check bit)."""
+    out = list(blocks)
+    out[i] ^= 1 << bit
+    return out
+
+
+def test_repairs():
+    pi = 0x55E3
+    new = (codec.text_to_codes('XY 1650', True) + [0x20] * 8)[:8]
+    hurt = codec.blocks_to_bits(_flip(codec.core_group(pi, 4, 0, 0, 1, 0, new), 1, 30))   # a character bit
+    fac = codec.blocks_to_bits(_flip(codec.ext_station(pi, 12345), 1, 40))
+    for strict in (False, True):
+        dec, fr = _framer()
+        fr.strict = strict
+        dec.feed(_groups(_station('WAMD', 'AM 1650', 'x', facility_id=73977), 30))
+        assert (fr.ps, fr.facility_id) == ('AM 1650 ', 73977)
+        dec.feed(hurt)
+        dec.feed(fac)
+        assert (fr.ps, fr.facility_id) == ('AM 1650 ', 73977), (strict, fr.ps, fr.facility_id)  # held
+        dec.feed(hurt)
+        dec.feed(fac)
+        if strict:                                       # nothing repaired, so nothing changes
+            assert (fr.ps, fr.facility_id) == ('AM 1650 ', 73977), (fr.ps, fr.facility_id)
+            assert fr.counts['fixed'] == 0 and fr.counts['lost'] >= 4, fr.counts
+        else:                                            # the second copy agrees: shown
+            assert (fr.ps, fr.facility_id) == ('XY 1650 ', 12345), (fr.ps, fr.facility_id)
+            assert fr.counts['fixed'] == 4, fr.counts
+
+
+def test_reserved():
+    pi = 0x55E3
+    a = _station('WAMD', 'AM 1650', 'Elvis Presley - Suspicious Minds', facility_id=73977, af='95.5')
+    dec, fr = _framer()
+    dec.feed(_groups(a, 40))
+    before = (fr.pi, fr.ps, fr.rt, fr.pty, fr.facility_id, list(fr.af_list), fr.clock, fr.artist, fr.title)
+    ps = (codec.text_to_codes('AM 1650', True) + [0x20] * 8)[:8]
+    core = codec.core_group(pi, 4, 0, 0, 1, 0, ps)
+    b1, b2 = core[0] >> 11, core[1] >> 11
+    spare = [codec.make_block(b1 | 0x3FF, codec.OFFSET['core1']),           # block 1 bits 9 to 0
+             codec.make_block(b2 | 0xF, codec.OFFSET['core2'])]             # block 2 bits 3 to 0
+    rt = codec.rt_segments(codec.text_to_codes(fr.rt))
+
+    def level3(seg):                                     # rt_group() won't send the reserved level
+        g = codec.rt_group(seg, fr._ab, rt[seg])
+        return [g[0], codec.make_block((g[1] >> 11) | 3, codec.OFFSET['rt2'])]
+    groups = [spare, spare] + [level3(0)] * 3
+    groups += [codec.ext_group(pi, typ, (0x5A5A5A5A5A5A5 * typ) & ((1 << 52) - 1)) for typ in range(4, 16)]
+    rtb = codec.rt_group(1, fr._ab, rt[1])
+    groups += [[rtb[0], codec.make_block((rtb[1] >> 11) | 0xC, codec.OFFSET['rt2'])]]   # block 2 bits 3, 2
+    dec.feed(np.concatenate([codec.blocks_to_bits(g) for g in groups]))
+    after = (fr.pi, fr.ps, fr.rt, fr.pty, fr.facility_id, list(fr.af_list), fr.clock, fr.artist, fr.title)
+    assert after == before and fr.alert == 0, (before, after, fr.alert)
+    assert fr.counts['lost'] == 0 and fr.counts['fixed'] == 0, fr.counts
+    # level 3 is no alert: after an emergency core group it doesn't make the second of two
+    alarm = codec.core_group(pi, 31, 0, 0, 1, 0, ps, 1)
+    dec.feed(np.concatenate([codec.blocks_to_bits(g) for g in (alarm, level3(0))]))
+    assert fr.alert == 0, fr.alert
+
+
+def test_text():
+    dec, fr = _framer()
+    dec.feed(_groups(_station('WAMD', 'AM 1650', 'First text, the old one'), 30))
+    assert fr.rt == 'First text, the old one', fr.rt
+    ab = 1 - fr._ab
+    new = codec.rt_segments(codec.text_to_codes('Second message here'))
+
+    def rt(seg):
+        dec.feed(codec.blocks_to_bits(codec.rt_group(seg, ab, new[seg])))
+    rt(1)                                                # an A/B change, segment 1 first: the old text
+    assert fr.rt == '', repr(fr.rt)                      # goes, and nothing shows past the gap
+    rt(0)
+    assert fr.rt == 'Second message h', repr(fr.rt)      # segments 0 and 1, in order
+    rt(2)
+    assert fr.rt == 'Second message here', repr(fr.rt)
+    # G0: accents kept where the table has the letter, plain letter where it doesn't, else a space
+    for text, want in (('Beyoncé ¿Qué tal? Ñandú, 72°F, 5 €', 'Beyoncé ¿Qué tal? Ñandú, 72°F, 5 €'),
+                       ('Dvořák Łódź Ā', 'Dvořák ódź A'), ('“Hi” – it’s…', '"Hi" - it\'s...'),
+                       ('é ß', 'é ß')):
+        got = codec.codes_to_text(codec.text_to_codes(text))
+        assert got == want, (text, got)
+    assert codec.codes_to_text(codec.text_to_codes('café', upper=True)) == 'CAFÉ'
+
+
 def test_sketch_copy():
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'c'))
     import sync_firmware
@@ -389,6 +536,7 @@ def test_sketch_copy():
 if __name__ == '__main__':
     for t in (test_check_code, test_vectors, test_loopback, test_slips, test_clock_offset, test_alert_in_rt,
               test_alert_needs_two, test_one_station, test_sample_rate, test_clock_zone, test_ext_fields,
-              test_ps_spaces, test_alert_escalation, test_default_rate, test_sketch_copy):
+              test_ps_spaces, test_alert_escalation, test_alert_pages, test_alert_timeout, test_repairs,
+              test_reserved, test_text, test_default_rate, test_sketch_copy):
         t()
         print('ok  ', t.__name__)
