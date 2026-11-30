@@ -68,7 +68,7 @@ its lowest transmit gain.
 | L1, L2 | 5.6 µH | 2 | 4.7 or 6.8 µH also work |
 | C1, C3 | 820 pF + 68 pF in parallel, C0G | 2 each | 888 pF |
 | C2 | 2.7 nF + 220 pF in parallel, C0G | 1 each | 2.92 nF |
-| C6 to C9 | 22 nF film | 4 | Sampling capacitors; use the same type for all four |
+| C6 to C9 | 22 nF film | 4 | Sampling capacitors; use the same type for all four and, if a meter can measure them, the four closest in value: a mismatch unbalances I and Q |
 | Buffer feedback | 10 kΩ with 470 pF across it | 4 each | One pair per buffer |
 | Buffer gain resistor | 1 kΩ | 4 | |
 | Buffer DC blocks, C4 | 10 µF electrolytic | 5 | |
