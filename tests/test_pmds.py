@@ -27,6 +27,10 @@ PMDS self-test, no GNU Radio needed:  python tests/test_pmds.py   (or pytest)
                station before goes; another station's groups on the channel (a short visit,
                an extended group, RadioText) never show under this station's name
   sample rate  the encoder refuses a sample rate that puts the bit rate out of tolerance
+  fields       the clock group follows the given time's zone; a clock group out of range is
+               ignored; RT+ "item running" off clears artist and title, and a new item toggle
+               clears the last item's; PS keeps its spaces; an alert that changes level starts
+               its text again from the first page
   sketch copy  the Teensy sketch's copy of the C decoder matches c/ (the C decoder itself is
                checked against this one by tests/test_c.py, which needs a C compiler)
 """
@@ -298,6 +302,84 @@ def test_sample_rate():
     run(44100, strict=False)                              # the GNU Radio block's choice: a warning
 
 
+def _payload(blocks):
+    """The 52-bit payload of an extended group."""
+    return (((blocks[0] >> 11) & 0xFFFF) << 36) | (blocks[1] >> 11)
+
+
+def test_clock_zone():
+    utc = datetime.timezone.utc
+    est = datetime.timezone(datetime.timedelta(hours=-5))
+    want = codec.ext_clock(0x55E3, datetime.datetime(2026, 11, 13, 15, 27, tzinfo=utc))
+    assert codec.ext_clock(0x55E3, datetime.datetime(2026, 11, 13, 15, 27)) == want   # no zone: UTC
+    v = _payload(codec.ext_clock(0x55E3, datetime.datetime(2026, 11, 13, 10, 27, tzinfo=est)))
+    assert v >> 24 == _payload(want) >> 24, '%013X' % v       # the same day, hour and minute (UTC)
+    assert (v >> 18) & 63 == 32 | 10, '%013X' % v             # west of UTC, 10 half hours
+    v = _payload(codec.ext_clock(0x55E3, datetime.datetime(2026, 11, 13, 23, 30, tzinfo=est)))
+    mjd = (datetime.date(2026, 11, 14) - datetime.date(1858, 11, 17)).days
+    assert (v >> 35, (v >> 30) & 31, (v >> 24) & 63) == (mjd, 4, 30), '%013X' % v   # the next day in UTC
+
+
+def test_ext_fields():
+    a = _station('WAMD', 'AM 1650', 'Elvis Presley - Suspicious Minds')
+    dec, fr = _framer()
+    dec.feed(_groups(a, 40))
+    assert (fr.artist, fr.title) == ('Elvis Presley', 'Suspicious Minds'), (fr.artist, fr.title)
+
+    def ext(blocks):
+        dec.feed(codec.blocks_to_bits(blocks))
+    pi, mjd = 0x55E3, (datetime.date(2026, 11, 13) - datetime.date(1858, 11, 17)).days
+    ext(codec.ext_clock(pi, datetime.datetime(2026, 11, 13, 15, 27, tzinfo=datetime.timezone.utc)))
+    good = '2026-11-13 15:27 UTC (local +0 h)'
+    assert fr.clock == good, fr.clock
+    for hh, mm, off in ((24, 0, 0), (31, 63, 0), (12, 60, 0), (12, 0, 29)):   # out of range: ignored
+        ext(codec.ext_group(pi, codec.EXT_CLOCK, (mjd << 35) | (hh << 30) | (mm << 24) | (off << 18)))
+        assert fr.clock == good, (hh, mm, off, fr.clock)
+
+    tags = ((1, 16, 16), (4, 0, 13))                     # title, artist, as the encoder sends them
+    ext(codec.ext_rtplus(pi, 1, 0, *tags))               # no item running (an advert): nothing shown
+    assert (fr.artist, fr.title) == (None, None), (fr.artist, fr.title)
+    ext(codec.ext_rtplus(pi, 1, 1, *tags))               # the item again
+    assert (fr.artist, fr.title) == ('Elvis Presley', 'Suspicious Minds'), (fr.artist, fr.title)
+    ext(codec.ext_rtplus(pi, 0, 1, (1, 16, 16), None))   # a new item, title only: the old artist goes
+    assert (fr.artist, fr.title) == (None, 'Suspicious Minds'), (fr.artist, fr.title)
+
+
+def test_ps_spaces():
+    for ps, want in (('  WAMD', '  WAMD  '), ('AM  1650', 'AM  1650'), ('WAMD\r\n', 'WAMD    '),
+                     ('A LONGER NAME', 'A LONGER')):
+        e = _station('WAMD', ps, 'x')
+        assert codec.codes_to_text(e._ps_codes()) == want, (ps, codec.codes_to_text(e._ps_codes()))
+    dec, fr = _framer()
+    dec.feed(_groups(_station('WAMD', '  WAMD', 'x'), 8))
+    assert fr.ps == '  WAMD  ', repr(fr.ps)
+
+
+def test_alert_escalation():
+    e = _station('WAMD', 'AM 1650', 'x', alert=1,
+                 alert_text='Tornado warning for Fulton County until 9 PM. Take shelter now in a basement '
+                            'or an interior room on the lowest floor. Stay away from windows. Leave mobile '
+                            'homes for a sturdy building.')
+    pages = e._alert_pages()
+    assert len(set(p[:4] for p in pages)) >= 3, pages
+    while e._page < 1:                                   # the test reaches its second page
+        e.next_group()
+    for _ in range(6):                                   # partway through it
+        e.next_group()
+    assert e._page == 1 and e._seg > 0, (e._page, e._seg)
+    e.alert = 2                                          # and becomes an emergency
+    kind, blocks, _ = e.next_group()
+    while not kind.startswith('rt'):
+        kind, blocks, _ = e.next_group()
+    b1, b2 = blocks[0] >> 11, blocks[1] >> 11
+    text = codec.codes_to_text([(b1 >> (8 * (3 - i))) & 0xFF for i in range(4)])
+    assert (kind, b2 & 3, text) == ('rt0', 2, pages[0][:4]), (kind, b2 & 3, text)
+
+
+def test_default_rate():
+    assert Demodulator().bit_rate == 93.75
+
+
 def test_sketch_copy():
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'c'))
     import sync_firmware
@@ -306,6 +388,7 @@ def test_sketch_copy():
 
 if __name__ == '__main__':
     for t in (test_check_code, test_vectors, test_loopback, test_slips, test_clock_offset, test_alert_in_rt,
-              test_alert_needs_two, test_one_station, test_sample_rate, test_sketch_copy):
+              test_alert_needs_two, test_one_station, test_sample_rate, test_clock_zone, test_ext_fields,
+              test_ps_spaces, test_alert_escalation, test_default_rate, test_sketch_copy):
         t()
         print('ok  ', t.__name__)

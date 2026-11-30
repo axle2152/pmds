@@ -55,7 +55,6 @@ The check polynomial, offset words, character table, PI derivation from US call 
 field layouts follow the published RDS/RBDS standards (IEC 62106, NRSC-4) or are defined by
 the PMDS draft specification.
 """
-import time
 import unicodedata
 
 import numpy as np
@@ -153,8 +152,10 @@ def pi_to_callsign(pi):
     return first + a[n // 676] + a[(n // 26) % 26] + a[n % 26]
 
 
-def text_to_codes(s, upper=False):
-    """Text to G0 codes. Accents kept where the table has the letter, dropped where it doesn't."""
+def text_to_codes(s, upper=False, keep_spaces=False):
+    """Text to G0 codes. Accents kept where the table has the letter, dropped where it doesn't.
+    Leading and trailing spaces and runs of them are dropped (RadioText), unless keep_spaces:
+    a PS keeps every space, so a name can be centred."""
     s = ''.join(_TYPO.get(c, c) for c in str(s))
     s = unicodedata.normalize('NFC', s.upper() if upper else s)
     out = []
@@ -163,10 +164,10 @@ def text_to_codes(s, upper=False):
         if code is None:
             base = unicodedata.normalize('NFKD', c)[:1]
             code = _ENC.get(base, 0x20) if base and not unicodedata.combining(base) else 0x20
-        if code == 0x20 and (not out or out[-1] == 0x20):
+        if code == 0x20 and not keep_spaces and (not out or out[-1] == 0x20):
             continue                                           # no leading spaces or runs of them
         out.append(code)
-    while out and out[-1] == 0x20:
+    while out and out[-1] == 0x20 and not keep_spaces:
         out.pop()
     return out
 
@@ -268,13 +269,19 @@ def ext_af(pi, entries):
 
 
 def ext_clock(pi, t=None):
-    """RDS clock-time layout: MJD, UTC hour and minute, local offset in half hours."""
+    """RDS clock-time layout: MJD, UTC hour and minute, local offset in half hours. t: the time
+    to send, a datetime; its time zone gives the local offset, and one with no time zone is
+    taken as UTC. None: now, with this computer's local offset."""
     import datetime as _dt
-    now = _dt.datetime.now(_dt.timezone.utc) if t is None else t
+    if t is None:
+        t = _dt.datetime.now(_dt.timezone.utc).astimezone()
+    elif t.utcoffset() is None:
+        t = t.replace(tzinfo=_dt.timezone.utc)
+    off = int(t.utcoffset().total_seconds() // 1800)
+    now = t.astimezone(_dt.timezone.utc)
     mjd = (now.date() - _dt.date(1858, 11, 17)).days
-    off = time.localtime().tm_gmtoff // 1800 if t is None else 0
     v = ((mjd & 0x1FFFF) << 35) | ((now.hour & 31) << 30) | ((now.minute & 63) << 24) \
-        | ((1 if off < 0 else 0) << 23) | ((abs(off) & 31) << 18)
+        | ((1 if off < 0 else 0) << 23) | ((min(abs(off), 31) & 31) << 18)
     return ext_group(pi, EXT_CLOCK, v)
 
 

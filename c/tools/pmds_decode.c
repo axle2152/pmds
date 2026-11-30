@@ -128,6 +128,17 @@ static void summary(pmds_demod *d, double secs)
         text_line("title", s->title, s->title_len);
 }
 
+/* the file's extension is this one, in either case (make_test_iq.py writes PMDS01.WAV) */
+static int ext_is(const char *ext, const char *want)
+{
+    if (!ext)
+        return 0;
+    for (; *ext && *want; ext++, want++)
+        if ((*ext >= 'A' && *ext <= 'Z' ? *ext + 32 : *ext) != *want)
+            return 0;
+    return !*ext && !*want;
+}
+
 static uint32_t le32(const unsigned char *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 static uint16_t le16(const unsigned char *p) { return (uint16_t)(p[0] | p[1] << 8); }
 
@@ -165,8 +176,8 @@ int main(int argc, char **argv)
         return 1;
     }
     ext = strrchr(path, '.');
-    if (ext && !strcmp(ext, ".cf64")) fmt = 1;
-    if (ext && !strcmp(ext, ".wav")) fmt = 2;
+    if (ext_is(ext, ".cf64")) fmt = 1;
+    if (ext_is(ext, ".wav")) fmt = 2;
     if (fmt == 2) {                                      /* RIFF: find fmt and data */
         unsigned char ck[8], fmtb[16];
         int found = 0;

@@ -120,18 +120,18 @@ Block 1 bits 35 to 20 carry the PI, in the same place as in a core group, and bi
 | --- | --- | --- |
 | 0 | Station ID | 51 to 28 FCC facility ID (24) · 27 to 20 extended country code (0xA0 = USA) |
 | 1 | AF list | 51 to 49 count, 0 to 5 · then up to 5 entries of 9 bits from bit 48 down: band bit (0 = FM, 1 = AM) and an 8-bit code. FM code = (MHz − 87.5) × 10, the RDS AF code; AM code = (kHz − 530) / 10 + 1 |
-| 2 | Clock | 51 to 35 Modified Julian Day (17) · 34 to 30 hour, UTC · 29 to 24 minute · 23 offset sign (1 = west of UTC) · 22 to 18 local offset in half hours (the RDS clock-time layout) |
-| 3 | RT+ | 51 item toggle · 50 item running · 49 to 44 tag 1 type · 43 to 38 tag 1 start · 37 to 32 tag 1 length minus 1 · 31 to 26 tag 2 type · 25 to 20 tag 2 start · 19 to 15 tag 2 length minus 1 (types: 1 = ITEM.TITLE, 4 = ITEM.ARTIST). Tag 1 can mark up to 64 characters and tag 2 up to 32, so the longer item SHOULD go in tag 1 |
+| 2 | Clock | 51 to 35 Modified Julian Day (17) · 34 to 30 hour, UTC, 0 to 23 · 29 to 24 minute, 0 to 59 · 23 offset sign (1 = west of UTC) · 22 to 18 local offset in half hours, 0 to 28 (the RDS clock-time layout) |
+| 3 | RT+ | 51 item toggle: changes with each new item · 50 item running: 1 while the tagged item is on the air, 0 while none is (an advert, the news) · 49 to 44 tag 1 type · 43 to 38 tag 1 start · 37 to 32 tag 1 length minus 1 · 31 to 26 tag 2 type · 25 to 20 tag 2 start · 19 to 15 tag 2 length minus 1 (types: 1 = ITEM.TITLE, 4 = ITEM.ARTIST). Tag 1 can mark up to 64 characters and tag 2 up to 32, so the longer item SHOULD go in tag 1 |
 | 4 to 15 | Reserved | Receivers SHALL ignore them |
 
 ## 6. Characters and text
 
 All text SHALL use the RDS basic character set G0 of IEC 62106, 8 bits a character, the same table RBDS uses, so accented letters (á, Ñ, ü and others) are available.
 
-- **PS:** 8 characters, sent as two 4-character segments. It SHOULD be upper case and SHOULD stay fixed; song titles belong in RadioText, and a scrolling PS would update only every 4 seconds.
+- **PS:** 8 characters, sent as two 4-character segments. It SHOULD be upper case and SHOULD stay fixed; song titles belong in RadioText, and a scrolling PS would update only every 4 seconds. Spaces are part of the name: an encoder SHOULD send them as given, so a short name can be centred, and pad a shorter name with spaces to 8.
 - **RadioText:** up to 64 characters. A text shorter than 64 SHALL end with 0x0D, the rest of that segment padded with spaces (0x20). The A/B flag SHALL change whenever the text changes, and transmission of the new text SHALL start at segment 0.
 - **Characters outside G0:** an encoder SHOULD send an accented letter G0 lacks as its plain letter, and anything else as a space.
-- **RT+:** tags SHALL point inside the RadioText currently on the air. The item toggle changes with each new item.
+- **RT+:** tags SHALL point inside the RadioText currently on the air. The item toggle changes with each new item, and item running is 0 while no item is on the air. The reference encoder sends RT+ only while the RadioText names an item (artist and title), always with item running set.
 
 Two positions in published copies of the G0 table are ambiguous (0x8D, and 0x9D with 0xA4); the reference code reads them as ß and the Turkish ğ / Ğ. That reading is to be confirmed against IEC 62106 itself.
 
@@ -156,7 +156,7 @@ During an alert the extended groups pause (section 8).
 While an emergency alert is on the air, every core group SHALL carry the alert flag and PTY 31 (RBDS Emergency), or PTY 30 (Emergency Test) for a test, and RadioText SHALL carry the alert's text.
 
 1. **Start:** when the station's EAS equipment begins relaying an alert, set the flag and the PTY in core groups and the alert level in RadioText groups, so every group on the air signals the alert.
-2. **Text:** break the alert text into pages of up to 64 characters, between words. Send each page completely twice, then the next; each new page changes the A/B flag.
+2. **Text:** break the alert text into pages of up to 64 characters, between words. Send each page completely twice, then the next; each new page changes the A/B flag. When the alert changes level (a test becoming an emergency), its text starts again from the first page.
 3. **Extended groups** pause for the alert, so the text gets their time.
 4. **End:** clear the flag and the RadioText alert level, and restore the station's normal PTY and RadioText.
 
@@ -185,7 +185,7 @@ The reference receiver's choices below were each settled by testing; a different
 8. **Correction.** Repair at most 1 bit per block, and only against the block type expected at that position. A strict mode with no repair is useful for diagnostics.
 9. **One station at a time.** At night several PMDS stations can share a channel, and a decoder hears each in turn as they fade. Everything shown has to belong to one PI. Take a PI only once two core groups in a row carry it, and clear everything shown for the station before. Ignore an extended group that carries another PI. A RadioText group carries no PI: use it only next to a core group that carries the PI on show, the last one before it or, failing that, the next one after it (hold it until then), with no slip and no loss of block sync in between. Two stations' blocks do not fall in step, so a change of station shows as a slip. Results are in section 11.
 10. **Confirmation.** Accept PS halves and extended fields from a repaired group only when the next copy agrees.
-11. **Display.** Show PS once both halves are in. Show RadioText progressively, in segment order up to the first gap or the end mark; clear it on an A/B change, and clear everything on a PI change. Call letters come from the PI by the RBDS method; the facility ID is for online lookups.
+11. **Display.** Show PS once both halves are in, spaces included. Show RadioText progressively, in segment order up to the first gap or the end mark; clear it on an A/B change, and clear everything on a PI change. Clear the RT+ artist and title when the item toggle changes, and while item running is 0. Ignore a clock group whose hour is above 23, minute above 59 or local offset beyond 28 half hours (14 hours), and keep the last good time: a damaged block that slips past the check word could otherwise show 29:63. Call letters come from the PI by the RBDS method; the facility ID is for online lookups.
 12. **AF.** Handing off to the listed FM translator as the AM signal fades at night is the receiver's choice.
 
 This version defines one bit rate. The reference receiver also listens at 23.4375, 46.875 and 187.5 bit/s, for comparison on the bench. 23.4375 bit/s is not a candidate for the air: one sine cycle per bit puts its energy at 23.4 Hz, beside the 25 Hz C-QUAM stereo pilot (section 10).
@@ -365,4 +365,5 @@ The bit rate also sets where the synchronous-detector tone lands, at twice the r
 | 0.2 | Nov 17, 2026 | Signed alerts left out of this version, with room kept for a later one and the principles it would follow (section 12). The BBC's 198 kHz transmitters closed on 27 June 2026, not 30 June (section 2). The reference decoder ported to C for microcontrollers (section 1) |
 | 0.2 | Nov 23, 2026 | This specification is now under CC BY 4.0 (previously it fell under the repository's GPL 3.0); the logos are gone from the repository. Section 12: the trademark remains open. Released as v0.2.0 and archived on Zenodo (DOI 10.5281/zenodo.24481661) and Software Heritage |
 | 0.2 | Nov 28, 2026 | Section 2: two more items of prior art, iBiquity and NAB FASTROAD's AM Digital Data Service (2010) and the data service of the C-QuAMv2 AM stereo system (2026) |
+| 0.2 | Nov 30, 2026 | RT+ item running and item toggle defined for receivers, and the clock's ranges (sections 5 and 9); PS spaces kept as given (section 6); an alert that changes level starts its text again (section 8). Reference code fixes to match: the decoders (Python and C) clear the RT+ artist and title as above and ignore a clock group out of range; the encoder keeps PS spaces, restarts alert text on a change of level, and sends a given clock time with its own time zone; the C front end checks a sample rate's filter size before building the filter |
 | 0.1 | Nov 5, 2026 | First draft |
