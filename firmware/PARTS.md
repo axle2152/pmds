@@ -137,7 +137,7 @@ the input filter has to keep out.
 | Flux pen and desoldering wick | $10 | |
 | Flush cutters, wire strippers (20 to 30 AWG), needle-nose pliers, tweezers | $30 | |
 | Helping hands or a small board holder | $15 | |
-| Multimeter | $25 to $40 | Any auto-ranging one. One with a capacitance range can pick four closely matched 22 nF sampling capacitors; for that a meter only has to compare, not be accurate |
+| Multimeter | $25 to $40 | Any auto-ranging one. One with a capacitance range can pick four closely matched 6.8 nF sampling capacitors; for that a meter only has to compare, not be accurate |
 | USB power meter, inline | $12 | Shows what the prototype draws |
 | Safety glasses | $8 | Clipped leads fly |
 | Small parts organizer box | $10 | |
