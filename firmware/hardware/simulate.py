@@ -17,7 +17,7 @@ simulate.py - the step 3 front end in ngspice: does it give I and Q at +12 kHz?
     python firmware/hardware/simulate.py          # needs ngspice and numpy
 
 Each case puts a station on the input, runs the circuit on the schematic (the low-pass filter,
-T1, the 74HC4052 switching in the 74HCT74's Gray-code order, the 22 nF sampling capacitors,
+T1, the 74HC4052 switching in the 74HCT74's Gray-code order, the 6.8 nF sampling capacitors,
 the MCP6022 buffers and difference amplifiers) and fits the I and Q outputs at 12 kHz. A
 station above the oscillator must come out with Q 90 degrees behind I: that is +12 kHz for
 I + jQ, where the decoder looks for it. The op-amps are modelled simply (100 dB, 10 MHz, rail
@@ -82,11 +82,12 @@ def deck(flo, frf, amp, out):
     S1 n_mx x1 c1 0 swm
     S2 n_mx x2 c2 0 swm
     S3 n_mx x3 c3 0 swm
-    * sampling capacitors 22 nF
-    Cx0 x0 0 22n
-    Cx1 x1 0 22n
-    Cx2 x2 0 22n
-    Cx3 x3 0 22n
+    * sampling capacitors 6.8 nF: each is connected a quarter of the time, so it sees about
+    * 4 x (50 + 80) ohm and rolls off from about 45 kHz, well clear of the 12 kHz IF
+    Cx0 x0 0 6.8n
+    Cx1 x1 0 6.8n
+    Cx2 x2 0 6.8n
+    Cx3 x3 0 6.8n
     * stage 1: non-inverting x11, DC gain 1
     """
     for k in range(4):
