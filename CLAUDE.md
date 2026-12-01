@@ -144,7 +144,9 @@ archive.softwareheritage.org takes a fresh one; its API shows each visit).
   example of what to avoid. Spoofing on AM is cheap (spec section 12, December 2026): in
   simulation a carrier with PMDS takes over at +3 to +10 dB over the station's carrier, and the
   data's sidebands alone, locked to the station's carrier, at -40 dB (30 dB C/N) to -30 dB
-  (20 dB C/N). Document the threat; don't commit code that carries out an attack.
+  (20 dB C/N). Document the threat; don't commit code that carries out an attack. Alert
+  handling stays as it is for now (December 2026): authentication and spoofing are items to
+  discuss with broadcast engineers (SBE) and industry bodies, not to change on our own.
 - The encoder needs a sample rate that is a whole multiple of the bit rate (192 kHz in the
   flowgraph); the library refuses others, the GNU Radio block warns.
 - HD Radio hybrid stations are ruled out (tested November 2026, spec section 10 and its
