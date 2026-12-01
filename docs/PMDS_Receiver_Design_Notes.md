@@ -1,6 +1,6 @@
 # Designing a PMDS-capable AM radio
 
-Discussion notes alongside the draft specification (version 0.2). Informative only: they reason
+Discussion notes alongside the draft specification (`PMDS_Draft_Specification.md`). Informative only: they reason
 from the specification, the reference receiver and public chip documentation. Apart from the
 SDR reference receiver, none of the routes below has been tried in hardware.
 

@@ -9,7 +9,8 @@ KK4EKN (GitHub axle2152). Experimental; draft spec, not a standard.
 
 ## Where things are
 
-- `docs/PMDS_Draft_Specification_version_0.2.md`: the spec. Where spec and code disagree, the
+- `docs/PMDS_Draft_Specification.md`: the spec (its version is in its header and revision
+  history, not the file name, since 0.3). Where spec and code disagree, the
   spec is the intent and the code is the bug. Keep its Appendix A test vectors, section 11
   numbers and revision history in step with code changes. Equations use ```math blocks.
   It is the only copy: no Word or PDF versions in the repository. A PDF, when one is
@@ -63,13 +64,17 @@ KK4EKN (GitHub axle2152). Experimental; draft spec, not a standard.
 
 `setup.py` is a fallback for old setuptools (Ubuntu 22.04); version comes from
 `pyproject.toml`. When bumping the version, change `pyproject.toml`, `pmds/__init__.py`
-and `CITATION.cff` (`version`, `date-released`) together.
+and `CITATION.cff` (`version`, `date-released`) together, with the spec's header, its
+revision history and the README's status line. Before 1.0 a change that breaks old scripts or
+removes features bumps the middle number (0.3.0); fixes alone bump the last (0.3.1). A
+suffix such as -rc1 means a test version before the release, so never use one after it.
 
 Releases: a GitHub release tagged `vX.Y.Z` on main is archived by Zenodo, which reads
 `.zenodo.json` (title, description, creators, keywords, licence "other-open" with the three
 real licences in the description) and ignores `CITATION.cff` while that file exists; its
 CITATION.cff reader takes only one licence, and ours lists three for GitHub's citation box.
-v0.2.0 is DOI 10.5281/zenodo.24481661; the DOI for every version is 10.5281/zenodo.24481660 (README badge,
+v0.2.0 is DOI 10.5281/zenodo.24481661 (v0.3.0, December 2026, gets its own once released); the
+DOI for every version is 10.5281/zenodo.24481660 (README badge,
 CITATION.cff, spec header). A release Zenodo fails on is retried by deleting the release and
 its tag (Zenodo reads files at the tag) and publishing again. Software Heritage keeps the
 whole repository, every branch: first snapshot 23 November 2026,

@@ -97,9 +97,9 @@ can do it, what the decoder needs, and what in a radio can spoil the phase.
 
 ## Status
 
-- Draft specification, version 0.2 (November 2026). Release v0.2.0 is archived on Zenodo:
-  [doi.org/10.5281/zenodo.24481661](https://doi.org/10.5281/zenodo.24481661) (that version) and
-  [doi.org/10.5281/zenodo.24481660](https://doi.org/10.5281/zenodo.24481660) (every version, always the newest)
+- Draft specification, version 0.3 (December 2026). Each release is archived on Zenodo:
+  [doi.org/10.5281/zenodo.24481660](https://doi.org/10.5281/zenodo.24481660) always leads to the
+  newest; v0.2.0 is [doi.org/10.5281/zenodo.24481661](https://doi.org/10.5281/zenodo.24481661)
 - Tested on the bench: a HackRF transmitter, RTL-SDR receivers, an AM radio with a synchronous
   detector, and a medium-wave propagation simulator
 - A longer bench run decoded about 20,000 blocks with under 0.1% lost, with program processed
@@ -131,14 +131,14 @@ can do it, what the decoder needs, and what in a radio can spoil the phase.
 | `pmds_check.py` | Decodes a recording of the transmitter |
 | `skywave_channel.py` | The medium-wave propagation simulator |
 | `am_data_tx.grc` | The bench transmitter (GNU Radio Companion flowgraph) |
-| `docs/` | The draft specification (`PMDS_Draft_Specification_version_0.2.md`), receiver design notes (`PMDS_Receiver_Design_Notes.md`) and figures |
+| `docs/` | The draft specification (`PMDS_Draft_Specification.md`), receiver design notes (`PMDS_Receiver_Design_Notes.md`) and figures |
 | `CITATION.cff` | How to cite PMDS (GitHub shows it as "Cite this repository") |
 
 ## Licenses
 
 | Where | What | License |
 |---|---|---|
-| `docs/PMDS_Draft_Specification_version_0.2.md` | The draft specification | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): copy, share and adapt it, with credit |
+| `docs/PMDS_Draft_Specification.md` | The draft specification | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/): copy, share and adapt it, with credit |
 | `pmds/` | The encoder, decoder, framing and character set. No GNU Radio needed. | Apache 2.0 (`pmds/LICENSE`, `pmds/NOTICE`) |
 | `c/`, `firmware/` | The decoder in C and the Teensy program | Apache 2.0 |
 | everything else | The GNU Radio blocks, the tuner add-on, bench tools and flowgraph | GPL 3.0 or later (`COPYING`) |
