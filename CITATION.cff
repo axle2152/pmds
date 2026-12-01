@@ -11,8 +11,8 @@ type: software
 authors:
   - family-names: Foley
     given-names: Michael
-version: 0.2.0
-date-released: 2026-11-23
+version: 0.3.0
+date-released: 2026-12-01
 doi: 10.5281/zenodo.24481660
 repository-code: "https://github.com/axle2152/pmds"
 license:
