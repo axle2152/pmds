@@ -23,8 +23,8 @@ draw_schematic.py - the prototype radio's step 3 front end, drawn as three SVG s
   3_teensy.svg       the Teensy 4.1 and what connects to it: Audio Adaptor, Si5351, display,
                      encoder, power
 
-The circuit is the one simulated in front_end.cir (ngspice). FRONT_END.md explains it and
-lists every connection pin by pin.
+The circuit is the one simulate.py runs in ngspice (it writes the netlist itself). FRONT_END.md
+explains it and lists every connection pin by pin.
 """
 import os
 

@@ -112,7 +112,7 @@ class Encoder:
         self._rtp_toggle, self._rtp_pending = 0, 0
         self._clock_min, self._ext_i = None, 0
         self._rate_warned = None
-        self._page, self._passes, self._alert_on = 0, 0, False
+        self._page, self._passes, self._alert_lvl = 0, 0, 0
 
         self._lock = threading.Lock()
         self._file_ps = None                     # text read from ps_file / rt_file, None = not in use
@@ -138,9 +138,12 @@ class Encoder:
         return callsign_to_pi(self.call) or 0
 
     def _ps_codes(self):
+        """The PS as given, spaces and all, padded or cut to 8 characters. A file's line ends
+        don't count."""
         with self._lock:
             src = self._file_ps if self._file_ps is not None else self.ps
-        return (text_to_codes(src, bool(int(self.ps_upper))) + [0x20] * 8)[:8]
+        codes = text_to_codes(str(src).strip('\r\n'), bool(int(self.ps_upper)), keep_spaces=True)
+        return (codes + [0x20] * 8)[:8]
 
     def _alert_level(self):
         try:
@@ -316,8 +319,9 @@ class Encoder:
         if str(self.fmt).lower().startswith('rbds'):
             return self._next_rbds()
         level = self._alert_level()
-        if bool(level) != self._alert_on:                  # alert starts or ends: text starts over
-            self._alert_on, self._page, self._passes = bool(level), 0, 0
+        if level != self._alert_lvl:                       # alert starts, changes level or ends:
+            self._alert_lvl = level                        # its text starts over from the first page
+            self._page, self._passes, self._seg = 0, 0, 0
         self._seq += 1
         every = int(self.ext_every or 0)
         if not level and every > 0 and self._seq % every == 0:

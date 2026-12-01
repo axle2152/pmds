@@ -70,8 +70,10 @@ typedef struct {
     double   alert_t;                           /* when it began, seconds of signal */
     int      has_facility; uint32_t facility_id;
     int      af_count; uint16_t af[PMDS_AF_MAX]; /* band bit | code: pmds_af_text() */
-    int      has_clock; uint32_t mjd; int hour, minute, offset_half;  /* local offset, half hours */
-    int      has_rtplus; uint8_t rtplus[2][3];  /* (content type, start, length) x 2 */
+    int      has_clock; uint32_t mjd; int hour, minute, offset_half;  /* local offset, half hours;
+                                                   a group out of range is ignored */
+    int      has_rtplus; uint8_t rtplus[2][3];  /* (content type, start, length) x 2; cleared
+                                                   while no item is running */
     uint8_t  artist[PMDS_RT_MAX]; int artist_len;
     uint8_t  title[PMDS_RT_MAX];  int title_len;
 } pmds_station;
@@ -120,6 +122,7 @@ typedef struct pmds_framer {
     int      rt_seg_ok[8]; uint8_t rt_seg[8][8]; int ab, has_ab;
     pmds_rtgroup rt_wait[PMDS_RT_WAIT]; int rt_wait_n;
     int      ext_cand_ok[16]; uint64_t ext_cand[16];
+    int      rtp_toggle;                       /* the RT+ item toggle last heard, -1 none */
     int      alert_cand, alert_cand_core, alert_off; double alert_cand_t, alert_last;
     /* hooks */
     double  (*now)(void *ctx); void *now_ctx;
@@ -187,13 +190,14 @@ typedef struct pmds_front {
 int  pmds_front_init(pmds_front *f, long fs_in, double if_hz);
 void pmds_front_process(pmds_front *f, const pmds_cplx *x, int n);
 void pmds_front_process_i16(pmds_front *f, const int16_t *i, const int16_t *q, int n);
-void pmds_front_retune(pmds_front *f, double if_hz); /* forget the station, look again */
+void pmds_front_retune(pmds_front *f, double if_hz); /* forget the station, look again; keeps
+                                                        strict, cancel and the hooks */
 
 /* ---- text ---------------------------------------------------------------------------------- */
 const char *pmds_g0_utf8(uint8_t code);       /* "" for a code G0 doesn't define */
 int  pmds_text_utf8(const uint8_t *codes, int n, char *out, int outsize); /* returns length */
 int  pmds_pi_to_call(uint16_t pi, char out[5]);  /* 1 and the call letters, or 0 */
-uint16_t pmds_call_to_pi(const char *call);      /* 0 if it isn't a US call */
+uint16_t pmds_call_to_pi(const char *call);      /* 0 if it isn't a US call, or is NULL */
 int  pmds_af_text(uint16_t entry, char *out, int outsize);       /* "95.5 MHz" / "750 kHz" */
 void pmds_mjd_to_date(uint32_t mjd, int *year, int *month, int *day);
 

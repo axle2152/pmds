@@ -216,7 +216,10 @@ public, which is part of why PMDS can be free for anyone to use.
   "AM-RDS": RDS-style station data on the carrier phase of long-, medium- and shortwave
   broadcasters, at about 100 to 195 bits per second, the closest precedent to PMDS.
 - **Later:** the ITU's Recommendation BS.706 described AM data systems (AMDS), and the DRM
-  consortium defined AMSS.
+  consortium defined AMSS. In 2010 iBiquity, the HD Radio company, studied an "AM Digital Data
+  Service" with the NAB: digital carriers tucked under the analog signal, for HD Radio receivers.
+- **2026:** Grant Taylor described a very slow data service for brief emergency messages in the
+  "C-QuAMv2" AM stereo system, built on the amateur radio mode DominoEX.
 
 Those patents have long expired, and the Licentia applications were never granted. The draft
 specification lists the prior art in section 2. PMDS borrows its fields and its call-letter
