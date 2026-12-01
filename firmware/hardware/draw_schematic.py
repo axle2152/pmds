@@ -23,8 +23,8 @@ draw_schematic.py - the prototype radio's step 3 front end, drawn as three SVG s
   3_teensy.svg       the Teensy 4.1 and what connects to it: Audio Adaptor, Si5351, display,
                      encoder, power
 
-The circuit is the one simulated in front_end.cir (ngspice). FRONT_END.md explains it and
-lists every connection pin by pin.
+The circuit is the one simulate.py runs in ngspice (it writes the netlist itself). FRONT_END.md
+explains it and lists every connection pin by pin.
 """
 import os
 
@@ -112,10 +112,10 @@ def rf_mixer():
         d += (dt := elm.Dot())
         d += elm.Line().right(6.0 - 1.5 * k)
         net(d, d.here, 'to ' + to)
-        d += elm.Capacitor().down().at(dt.center).toy(u1.X0[1] - 2.6).label('C%d\n22 nF' % (6 + k), loc='bottom',
+        d += elm.Capacitor().down().at(dt.center).toy(u1.X0[1] - 2.6).label('C%d\n6.8 nF' % (6 + k), loc='bottom',
                                                                               fontsize=9)
         d += elm.Ground()
-    note(d, (u1.X3[0] + 1.0, u1.X3[1] + 1.4), 'C6-C9: sampling capacitors, film, 22 nF')
+    note(d, (u1.X3[0] + 1.0, u1.X3[1] + 1.4), 'C6-C9: sampling capacitors, film, 6.8 nF')
     # ---- row 2: the clock. Si5351 -> R2 -> 74HCT74 Johnson counter -> U1 S0, S1
     u2 = ic('U2', [elm.IcPin(name='CLK1', pin='3', side='left', slot='1/4'),
                    elm.IcPin(name='CLK2', pin='11', side='left', slot='2/4'),

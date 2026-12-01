@@ -37,8 +37,10 @@ def _bytes(v, n):
     return [(v >> (8 * (n - 1 - i))) & 0xFF for i in range(n)]
 
 
-def _text(codes):
-    return ''.join(G0[c] or ' ' for c in codes)
+def _text(codes, keep_end=False):
+    """G0 codes as text, an undefined code as a space. keep_end: the RadioText end mark (0x0D)
+    stays '\\r', so a log can show where the text ends."""
+    return ''.join('\r' if keep_end and c == END else G0[c] or ' ' for c in codes)
 
 
 class Framer:
@@ -50,6 +52,7 @@ class Framer:
     ALERT_HOLD = 20.0         # an alert nobody has confirmed for this long times out (seconds)
     ALERT_WINDOW = 5          # the two groups that start an alert: at most this many group times apart
     RT_WAIT = 8               # RadioText groups kept waiting for a core group, at most
+    CLOCK_MAX_OFFSET = 28     # a clock group's local offset beyond this many half hours is ignored
     fmt, N, GROUP_BITS = '', 0, 0
 
     def __init__(self, dec):
@@ -82,9 +85,9 @@ class Framer:
         self._rt_segs, self._ab, self._rt_wait = {}, None, []
         self.facility_id, self.af_list, self.clock = None, [], None
         self.rtplus, self.artist, self.title = None, None, None
+        self._rtp_toggle = None                   # the RT+ item toggle last heard
         self._ext_cand = {}
         self.alert, self.alert_t = 0, None        # 0 none, 1 test (PTY 30), 2 emergency (PTY 31)
-        self.alert_tier = None
         self._alert_cand, self._alert_cand_t, self._alert_off, self._alert_last = (0, False), -1e9, 0, -1e9
 
     # ---- shared with the decoder ----
@@ -366,7 +369,7 @@ class CompactFramer(Framer):
                 self._release()                       # the text heard since the last core group
                 show()
             self._log('core', dict(pi=pi, seg=seg, half=half, fixed=fixed, ps=self.ps, pty=pty,
-                                   tp=(d1 >> 14) & 1, ta=(d1 >> 13) & 1, alert=flag, tier=0))
+                                   tp=(d1 >> 14) & 1, ta=(d1 >> 13) & 1, alert=flag))
         elif kind == 'rt':
             seg, ab, level = (d1 >> 33) & 7, (d1 >> 32) & 1, d2 & 3
             codes = _bytes(d1, 4) + _bytes(d2 >> 4, 4)
@@ -374,7 +377,8 @@ class CompactFramer(Framer):
             del self._rt_wait[:-self.RT_WAIT]               # the last one if nothing has slipped since,
             if self._ours:                                  # or else the next one
                 self._release()
-            self._log('rt', dict(seg=seg, ab=ab, fixed=fixed, text=_text(codes), rt=self.rt, alert=level))
+            self._log('rt', dict(seg=seg, ab=ab, fixed=fixed, text=_text(codes, keep_end=True), rt=self.rt,
+                                 alert=level))
         elif kind == 'ext':
             self._ext(d1 >> 20, (d1 >> 16) & 15, ((d1 & 0xFFFF) << 36) | d2, fixed)
         else:
@@ -410,17 +414,25 @@ class CompactFramer(Framer):
             import datetime as _dt
             mjd, hh, mm = (v >> 35) & 0x1FFFF, (v >> 30) & 31, (v >> 24) & 63
             off = ((v >> 18) & 31) * (-1 if (v >> 23) & 1 else 1)
-            try:
+            if hh > 23 or mm > 59 or abs(off) > self.CLOCK_MAX_OFFSET:
+                info = 'clock %02d:%02d, offset %+g h: out of range, ignored' % (hh, mm, off / 2.0)
+            else:                                       # a bad one leaves the last good time
                 day = _dt.date(1858, 11, 17) + _dt.timedelta(days=mjd)
                 self.clock = '%s %02d:%02d UTC (local %+g h)' % (day.isoformat(), hh, mm, off / 2.0)
-            except (OverflowError, ValueError):
-                self.clock = None
-            info = 'clock %s' % self.clock
+                info = 'clock %s' % self.clock
         elif typ == 3:
-            self.rtplus = [((v >> 44) & 63, (v >> 38) & 63, ((v >> 32) & 63) + 1),
-                           ((v >> 26) & 63, (v >> 20) & 63, ((v >> 15) & 31) + 1)]
-            self._tags()
-            info = 'RT+ artist "%s" title "%s"' % (self.artist or '', self.title or '')
+            toggle, running = (v >> 51) & 1, (v >> 50) & 1
+            if toggle != self._rtp_toggle:              # a new item: the last one's artist and title go
+                self._rtp_toggle = toggle
+                self.artist = self.title = None
+            if running:
+                self.rtplus = [((v >> 44) & 63, (v >> 38) & 63, ((v >> 32) & 63) + 1),
+                               ((v >> 26) & 63, (v >> 20) & 63, ((v >> 15) & 31) + 1)]
+                self._tags()
+                info = 'RT+ artist "%s" title "%s"' % (self.artist or '', self.title or '')
+            else:                                       # no item on the air (an advert, the news)
+                self.rtplus, self.artist, self.title = None, None, None
+                info = 'RT+ no item running'
         else:
             info = 'type %d' % typ
         self._log('ext', dict(type=typ, pi=pi, info=info, fixed=fixed))
@@ -496,7 +508,7 @@ class RbdsFramer(Framer):
             if self._station(pi, show):
                 show()
             self._log('core', dict(pi=pi, seg=seg, half=part, fixed=fixed, ps=self.ps, pty=pty, tp=tp,
-                                   ta=(low >> 4) & 1, alert=1 if pty in (30, 31) else 0, tier=0, group=name))
+                                   ta=(low >> 4) & 1, alert=1 if pty in (30, 31) else 0, group=name))
         elif gt == 2 and ver == 0 and 'C' in g and 'D' in g:
             self._counted()
             seg, ab = low & 15, (low >> 4) & 1

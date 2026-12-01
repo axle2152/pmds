@@ -17,7 +17,7 @@ simulate.py - the step 3 front end in ngspice: does it give I and Q at +12 kHz?
     python firmware/hardware/simulate.py          # needs ngspice and numpy
 
 Each case puts a station on the input, runs the circuit on the schematic (the low-pass filter,
-T1, the 74HC4052 switching in the 74HCT74's Gray-code order, the 22 nF sampling capacitors,
+T1, the 74HC4052 switching in the 74HCT74's Gray-code order, the 6.8 nF sampling capacitors,
 the MCP6022 buffers and difference amplifiers) and fits the I and Q outputs at 12 kHz. A
 station above the oscillator must come out with Q 90 degrees behind I: that is +12 kHz for
 I + jQ, where the decoder looks for it. The op-amps are modelled simply (100 dB, 10 MHz, rail
@@ -66,8 +66,10 @@ def deck(flo, frf, amp, out):
     Lp n_t 0 85u
     Ls n_mx vbias_t 85u
     K1 Lp Ls 0.98
+    * T1's cold end: the schematic's C4 (10 uF) and C5 (100 nF) to GND, R1 (100 ohm) to VBIAS
     Cvb vbias_t 0 10u
-    Rvb vbias_t vbias 10
+    Cvb2 vbias_t 0 100n
+    Rvb vbias_t vbias 100
     * select lines: S0 = Q1, S1 = Q2 of the Johnson counter (S1 S0 = 00, 01, 11, 10)
     Vs0 s0 0 PULSE(0 1 {T/4} {tr} {tr} {T/2-tr} {T})
     Vs1 s1 0 PULSE(0 1 {T/2} {tr} {tr} {T/2-tr} {T})
@@ -80,11 +82,12 @@ def deck(flo, frf, amp, out):
     S1 n_mx x1 c1 0 swm
     S2 n_mx x2 c2 0 swm
     S3 n_mx x3 c3 0 swm
-    * sampling capacitors 22 nF
-    Cx0 x0 0 22n
-    Cx1 x1 0 22n
-    Cx2 x2 0 22n
-    Cx3 x3 0 22n
+    * sampling capacitors 6.8 nF: each is connected a quarter of the time, so it sees about
+    * 4 x (50 + 80) ohm and rolls off from about 45 kHz, well clear of the 12 kHz IF
+    Cx0 x0 0 6.8n
+    Cx1 x1 0 6.8n
+    Cx2 x2 0 6.8n
+    Cx3 x3 0 6.8n
     * stage 1: non-inverting x11, DC gain 1
     """
     for k in range(4):
@@ -94,7 +97,7 @@ def deck(flo, frf, amp, out):
     Rg{k} f{k} g{k} 1k
     Cg{k} g{k} 0 10u
     """
-    deck += """* stage 2: difference amps x4.7 about the bias. I = X0 - X3 (0 and 180 deg), Q = X1 - X2 (90 and 270)
+    deck += """* stage 2: difference amps x4.7 about the bias. I = X0 - X3 (0 and 180 deg), Q = X2 - X1 (270 and 90)
     XdI pI mI outI oa
     R1a o0 pI 10k
     R2a pI vbias 47k
@@ -107,16 +110,18 @@ def deck(flo, frf, amp, out):
     R1d o1 mQ 10k
     R2d mQ outQ 47k
     C2d mQ outQ 100p
-    * to the Audio Adaptor's line input: 10 uF in series, about 10k load
-    CoI outI lI 10u
+    * to the Audio Adaptor's line input: 1 uF film, then 100 ohm, into about 10k
+    CoI outI sI 1u
+    RsI sI lI 100
     RlI lI 0 10k
-    CoQ outQ lQ 10u
+    CoQ outQ sQ 1u
+    RsQ sQ lQ 100
     RlQ lQ 0 10k
-    .ic V(x0)=2.5 V(x1)=2.5 V(x2)=2.5 V(x3)=2.5 V(g0)=2.5 V(g1)=2.5 V(g2)=2.5 V(g3)=2.5 V(o0)=2.5 V(o1)=2.5 V(o2)=2.5 V(o3)=2.5 V(f0)=2.5 V(f1)=2.5 V(f2)=2.5 V(f3)=2.5 V(outI)=2.5 V(outQ)=2.5 V(pI)=2.5 V(mI)=2.5 V(pQ)=2.5 V(mQ)=2.5 V(vbias_t)=2.5 V(n_mx)=2.5 V(lI)=0 V(lQ)=0
+    .ic V(x0)=2.5 V(x1)=2.5 V(x2)=2.5 V(x3)=2.5 V(g0)=2.5 V(g1)=2.5 V(g2)=2.5 V(g3)=2.5 V(o0)=2.5 V(o1)=2.5 V(o2)=2.5 V(o3)=2.5 V(f0)=2.5 V(f1)=2.5 V(f2)=2.5 V(f3)=2.5 V(outI)=2.5 V(outQ)=2.5 V(pI)=2.5 V(mI)=2.5 V(pQ)=2.5 V(mQ)=2.5 V(vbias_t)=2.5 V(n_mx)=2.5 V(sI)=0 V(sQ)=0 V(lI)=0 V(lQ)=0
     .options method=gear reltol=1e-4
     .control
     tran 5n 2.5m 0.5m uic
-    wrdata """ + out + """ v(outI) v(outQ) v(x0) v(n_mx)
+    wrdata """ + out + """ v(lI) v(lQ) v(x0) v(n_mx)
     quit
     .endc
     .end
@@ -141,7 +146,7 @@ def fit(path, f=12000.0, t0=1.0e-3):
 def main():
     amp = 0.02                                          # 20 mV from a 50 ohm source
     tmp = tempfile.mkdtemp(prefix='pmds_spice_')
-    print('Station: %g mV from 50 ohm. Output at the line input, after 1 uF into 10k.' % (amp * 1e3))
+    print('Station: %g mV from 50 ohm. Output at the line input, after 1 uF and 100 ohm into 10k.' % (amp * 1e3))
     ref = None
     for what, flo, frf in CASES:
         out = os.path.join(tmp, 'out.txt')

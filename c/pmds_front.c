@@ -56,15 +56,20 @@ static long gcd_(long a, long b)
 
 static double sinc_(double x) { return x == 0.0 ? 1.0 : sin(M_PI * x) / (M_PI * x); }
 
+/* taps per phase of the resampler's prototype: enough for the transition from PASS_HZ to
+ * STOP_HZ at the input rate (56 at 44100 Hz) */
+static long taps_per_phase(long fs_in)
+{
+    long tpp = (long)ceil(5.5 * (double)fs_in / (STOP_HZ - PASS_HZ));
+    return tpp < 1 ? 1 : tpp;
+}
+
+/* fills h[] with tpp * up taps: the caller has checked they fit */
 static void design(pmds_front *f)
 {
     /* the resampler's prototype, at fs_in * up, Blackman window (about 74 dB down) */
     double F = (double)f->fs_in * f->up, fc = 0.5 * (PASS_HZ + STOP_HZ) / F, sum = 0.0;
-    int N, k, p, j;
-    f->tpp = (int)ceil(5.5 * F / (STOP_HZ - PASS_HZ) / f->up);
-    if (f->tpp < 1)
-        f->tpp = 1;
-    N = f->tpp * f->up;
+    int N = f->tpp * f->up, k, p, j;
     for (k = 0; k < N; k++) {
         double m = k - 0.5 * (N - 1), w = 0.42 - 0.5 * cos(2 * M_PI * k / (N - 1 > 0 ? N - 1 : 1))
                                            + 0.08 * cos(4 * M_PI * k / (N - 1 > 0 ? N - 1 : 1));
@@ -113,7 +118,7 @@ int pmds_front_init(pmds_front *f, long fs_in, double if_hz)
     pmds_bit_fn on_bit = f->dm.on_bit;
     void *bit_ctx = f->dm.bit_ctx;
     int strict = f->dm.fr.strict;
-    long g;
+    long g, tpp;
     memset(f, 0, sizeof *f);
     f->dm.fr.on_event = on_event;
     f->dm.fr.ev_ctx = ev_ctx;
@@ -123,14 +128,14 @@ int pmds_front_init(pmds_front *f, long fs_in, double if_hz)
     if (fs_in <= 0)
         return -1;
     g = gcd_(PMDS_FS, fs_in);
+    tpp = taps_per_phase(fs_in);
+    if (tpp > PMDS_RS_MAX_TPP || PMDS_FS / g * tpp > PMDS_RS_MAX_TAPS)
+        return -1;                                       /* checked before design() fills h[] */
     f->fs_in = fs_in;
     f->up = (int)(PMDS_FS / g);
     f->down = (int)(fs_in / g);
-    if (f->up > PMDS_RS_MAX_TAPS)
-        return -1;
+    f->tpp = (int)tpp;
     design(f);
-    if (f->tpp > PMDS_RS_MAX_TPP || f->tpp * f->up > PMDS_RS_MAX_TAPS)
-        return -1;
     f->if_hz = if_hz;
     f->carrier_db = -999.0;
     pll_reset(f);
@@ -141,6 +146,7 @@ int pmds_front_init(pmds_front *f, long fs_in, double if_hz)
 
 void pmds_front_retune(pmds_front *f, double if_hz)
 {
+    int cancel = f->dm.cancel;                           /* the caller's choice survives a retune */
     f->if_hz = if_hz;
     memset(f->rhist, 0, sizeof f->rhist);
     memset(f->lhist, 0, sizeof f->lhist);
@@ -149,6 +155,7 @@ void pmds_front_retune(pmds_front *f, double if_hz)
     pll_reset(f);
     acquire_reset(f);
     pmds_demod_init(&f->dm);
+    f->dm.cancel = cancel;
 }
 
 /* one sample at 6000 Hz, on its way from the resampler */

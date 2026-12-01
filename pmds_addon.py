@@ -154,7 +154,7 @@ class Addon:
         best = self.pmds_best()
         heard = best.last_group_t >= 0 or best.synced
         if best.synced:
-            return ('PMDS data', min(best.snr_db(), 40.0) / 40.0, f"{best.dev_deg():4.1f} deg")
+            return ('PMDS data', max(0.0, min(best.snr_db(), 40.0)) / 40.0, f"{best.dev_deg():4.1f} deg")
         return ('PMDS data', 0.0, 'lost' if heard else 'none')
 
     @classmethod

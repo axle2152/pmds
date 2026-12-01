@@ -1,11 +1,11 @@
 # Parts for the PMDS prototype radio
 
 Everything for steps 2 to 4 of the prototype (see `README.md` in this folder), plus the tools.
-The step 3 schematic and its exact values are in `FRONT_END.md`. The assortments below cover
-every one of those values, so there's no second order.
+The step 3 schematic and its exact values are in `FRONT_END.md`. The assortments and the six
+C0G capacitors below cover every one of those values, so there's no second order.
 
-Prices are rough guesses from memory, not checked against any shop. Treat them as a guide to
-the total, not a quote.
+Prices are rough guesses from memory, not checked against any shop, except the C0G capacitors'
+(DigiKey, November 2026). Treat them as a guide to the total, not a quote.
 
 ## Power
 
@@ -74,13 +74,28 @@ Toroids and magnet wire are easiest from ham suppliers such as Kits and Parts.
 |---|---|
 | Resistor kit, 1/4 W 1% metal film, 10 Ω to 1 MΩ, about 30 values | $12 |
 | Ceramic capacitor kit, 10 pF to 100 nF (includes plenty of 100 nF for decoupling) | $10 |
-| C0G/NP0 ceramic capacitor kit, 10 pF to 10 nF (the RF filter needs stable ones) | $12 |
 | Film capacitor kit, 1 nF to 1 µF (the mixer's sampling capacitors) | $12 |
 | Electrolytic capacitor kit, 1 µF to 1000 µF, 16 V or higher | $12 |
-| Axial inductor kit, 1 µH to 1 mH | $10 |
+| Axial inductor kit, 1 µH to 1 mH (the input filter needs two 5.6 µH; many kits skip that value, and 6.8 µH is the better stand-in) | $10 |
 | Ferrite bead assortment (through-hole) | $6 |
-| Small-signal transistor kit (2N3904, 2N3906 and others) | $8 |
-| Tactile push-button assortment | $5 |
+
+### C0G/NP0 capacitors
+
+The RF filter needs capacitors that hold their value, which means C0G (also sold as NP0). Kits
+sold as NP0 are hard to find and often hold ordinary ceramics, so buy these six values. TDK's
+FA series, through-hole, leads 5 mm apart (two breadboard holes), 50 V, ±5%; as Cut Tape,
+10 of each (DigiKey's price breaks start at 10):
+
+| Value | For | TDK | DigiKey | About, 10 |
+|---|---|---|---|---|
+| 820 pF | RF filter C1, C3 | FA28C0G1H821JNU06 | 445-174273-1-ND | $1.94 |
+| 68 pF | RF filter C1, C3 (beside the 820 pF) | FA28C0G1H680JNU06 | 445-174272-1-ND | $1.63 |
+| 2.7 nF | RF filter C2 | FA28C0G1H272JNU06 | 445-181185-1-ND | $2.31 |
+| 220 pF | RF filter C2 (beside the 2.7 nF) | FA28C0G1H221JNU06 | 445-180716-1-ND | $1.84 |
+| 470 pF | Buffer feedback | FA28C0G1H471JNU06 | 445-174271-1-ND | $1.77 |
+| 100 pF | Difference amplifier feedback | FA28C0G1H101JNU06 | 445-174268-1-ND | $1.63 |
+
+Silver mica capacitors of the same values, from ham suppliers, work as well.
 
 ### Wiring
 
@@ -122,7 +137,7 @@ the input filter has to keep out.
 | Flux pen and desoldering wick | $10 | |
 | Flush cutters, wire strippers (20 to 30 AWG), needle-nose pliers, tweezers | $30 | |
 | Helping hands or a small board holder | $15 | |
-| Multimeter | $25 to $40 | Any auto-ranging one |
+| Multimeter | $25 to $40 | Any auto-ranging one. One with a capacitance range can pick four closely matched 6.8 nF sampling capacitors; for that a meter only has to compare, not be accurate |
 | USB power meter, inline | $12 | Shows what the prototype draws |
 | Safety glasses | $8 | Clipped leads fly |
 | Small parts organizer box | $10 | |
