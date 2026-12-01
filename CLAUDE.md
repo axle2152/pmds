@@ -136,10 +136,17 @@ archive.softwareheritage.org takes a fresh one; its API shows each visit).
   an alert two groups in a row, one of them a core group (spec sections 8 and 9).
   `pmds_channel_test.py --co` puts a second station on the channel. The ISRC field was
   dropped in November 2026.
-- Signed alerts: left out for now (November 2026): who would hold the master key, how stolen
-  keys are cancelled, and who pays were all open. Room is kept (receivers ignore reserved
-  bits and extended types 4 to 15); the principles for a later version are in spec section 12.
-  The ATSC 3.0 signing fees are the example of what to avoid.
+- Authentication (signed data): left out for now (November 2026): who would hold the root key,
+  how stolen keys are cancelled, and who pays were all open. Room is kept (receivers ignore
+  reserved bits and extended types 4 to 15); spec section 12 has the notes for a later version
+  (sign everything shown, not only alerts; public keys only in radios; TESLA as in Galileo's
+  OSNMA, since a signature is 8 to 10 extended groups). The ATSC 3.0 signing fees are the
+  example of what to avoid. Spoofing on AM is cheap (spec section 12, December 2026): in
+  simulation a carrier with PMDS takes over at +3 to +10 dB over the station's carrier, and the
+  data's sidebands alone, locked to the station's carrier, at -40 dB (30 dB C/N) to -30 dB
+  (20 dB C/N). Document the threat; don't commit code that carries out an attack. Alert
+  handling stays as it is for now (December 2026): authentication and spoofing are items to
+  discuss with broadcast engineers (SBE) and industry bodies, not to change on our own.
 - The encoder needs a sample rate that is a whole multiple of the bit rate (192 kHz in the
   flowgraph); the library refuses others, the GNU Radio block warns.
 - HD Radio hybrid stations are ruled out (tested November 2026, spec section 10 and its
