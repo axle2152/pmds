@@ -15,7 +15,10 @@ yet built. Treat the first build as a test of the design, and expect to adjust v
    middle of the 5 V supply.
 3. **Mixer (U1, 74HC4052):** four switches connect the signal to four capacitors in turn, each
    for a quarter of the oscillator's cycle. Each capacitor ends up holding the signal as it
-   looked at one quarter: 0°, 90°, 180° and 270°.
+   looked at one quarter: 0°, 90°, 180° and 270°. The capacitors are small (6.8 nF) so that
+   their roll-off starts well above 12 kHz: both sides of a station then come through alike.
+   An uneven slope across a station turns some of its program into phase, which is exactly
+   what the decoder reads.
 4. **Its clock (Si5351 and U2, 74HCT74):** the Si5351 runs at four times the oscillator
    frequency, and U2 divides that into the two switch-select lines. The oscillator sits 12 kHz
    below the station, so the station comes out at 12 kHz.
@@ -26,15 +29,22 @@ yet built. Treat the first build as a test of the design, and expect to adjust v
 
 ### What the simulation shows
 
-20 mV from a 50 Ω source gives about 1.4 V peak at the line input:
+An unmodulated carrier of −30 dBm from a 50 Ω source (20 mV peak behind 50 Ω) gives about
+1.75 V peak at the line input. That's more than the line input takes once the carrier is
+modulated (see the signal level below), but it's the simulator's reference:
 
 | Station | I and Q at the line input | Comes out at |
 |---|---|---|
-| 1012 kHz | 1.43 V, Q 90° behind I | +12 kHz, as the decoder expects |
-| 1710 kHz (top of the band) | 1.34 V | +12 kHz |
-| 542 kHz (bottom of the band) | 1.29 V | +12 kHz |
-| 1602 kHz with the oscillator at 530 kHz | 12 dB down | −12 kHz (the mixer's third-harmonic response) |
-| 5106 kHz shortwave with the oscillator at 1698 kHz | 49 dB down | −12 kHz, mostly removed by the filter |
+| 1012 kHz | 1.75 V, Q 90° behind I | +12 kHz, as the decoder expects |
+| 1710 kHz (top of the band) | 1.58 V | +12 kHz |
+| 542 kHz (bottom of the band) | 1.61 V | +12 kHz |
+| 1602 kHz with the oscillator at 530 kHz | 11 dB down | −12 kHz (the mixer's third-harmonic response) |
+| 5106 kHz shortwave with the oscillator at 1698 kHz | 48 dB down | −12 kHz, mostly removed by the filter |
+
+Across the 12 kHz IF the response tilts 1.8 dB from one side of a station to the other (7 to
+17 kHz), and heavy bass at 200 Hz turns into at most a quarter of a degree of phase, against
+the data's 8.6 degrees. With 22 nF sampling capacitors it was 4.7 dB and two thirds of a
+degree.
 
 **The third-harmonic response near the bottom of the band** is the one weak spot. With the
 oscillator near 530 kHz, a station near three times that (around 1600 kHz) still comes
@@ -42,9 +52,18 @@ through, only 12 dB down. On the bench, with the HackRF as the only station, it 
 matter. On the air it's why step 4 uses a tuned ferrite rod: its tuning removes stations that
 far away.
 
-**Signal level:** keep the carrier at J1 below about 10 mV (about −36 dBm into 50 Ω), which
-leaves room for 125% modulation peaks. With the HackRF, start with 30 dB of attenuators and
-its lowest transmit gain.
+**Signal level:** keep the carrier at about −40 dBm or less, as power from a 50 Ω source
+(the HackRF's output after its attenuators). Modulation peaks of 125% are 2.25 times the
+carrier, and the Audio Adaptor's line input takes at most 3.12 V peak to peak (1.56 V peak),
+at its least sensitive setting, which the step 3 software uses. −40 dBm leaves those peaks
+just inside it. Judge the level at the source, not by measuring at J1: the mixer doesn't look
+like 50 Ω, so J1 itself sits at only a millivolt or so. With the HackRF, start with 20 to 30 dB
+of attenuators and its lowest transmit gain, and raise the gain from there.
+
+On the air, in step 4, a strong local station can bring far more than that, and this
+front end has a lot of fixed gain (about 45 dB from a matched source to the line input). Step
+4 will need a way to turn the signal down: fewer turns on the ferrite rod's coupling winding,
+or an attenuator at J1.
 
 ## The schematic
 
@@ -65,10 +84,10 @@ its lowest transmit gain.
 | U3, U4, U5 | MCP6022 | 3 | Op-amps |
 | Si5351A breakout | Adafruit 2045 or a clone | 1 | Powered from 3.3 V |
 | T1 | FT37-43, 15 turns bifilar | 1 | Winding instructions below |
-| L1, L2 | 5.6 µH | 2 | 4.7 or 6.8 µH also work |
+| L1, L2 | 5.6 µH | 2 | If 5.6 µH isn't to hand, use 6.8 µH: in simulation it's as flat across the band, with a little more signal and about 5 dB more rejection of shortwave. 4.7 µH also works, with less of both |
 | C1, C3 | 820 pF + 68 pF in parallel, C0G | 2 each | 888 pF |
 | C2 | 2.7 nF + 220 pF in parallel, C0G | 1 each | 2.92 nF |
-| C6 to C9 | 22 nF film | 4 | Sampling capacitors; use the same type for all four |
+| C6 to C9 | 6.8 nF film | 4 | Sampling capacitors; use the same type for all four and, if a meter can measure them, the four closest in value: a mismatch unbalances I and Q |
 | Buffer feedback | 10 kΩ with 470 pF across it | 4 each | One pair per buffer |
 | Buffer gain resistor | 1 kΩ | 4 | |
 | Buffer DC blocks, C4 | 10 µF electrolytic | 5 | |
@@ -183,7 +202,7 @@ to the resistor, − side to GND).
 
 | Module | Pin | Connect to |
 |---|---|---|
-| Si5351A breakout | VIN | +3V3 (never 5 V: its pull-ups would then put 5 V on the Teensy) |
+| Si5351A breakout | VIN | +3V3 (never 5 V: its pull-ups would then put 5 V on the Teensy). On a board with its own 3.3 V regulator, Adafruit's included, the chip then runs at about 3.0 to 3.1 V: within its rating, and its clock still well above U2's 2.0 V logic-high threshold |
 | | GND | GND |
 | | SDA, SCL | Teensy 18, 19 |
 | | CLK0 | R2 (33 Ω) to U2 pins 3 and 11 |
@@ -232,4 +251,7 @@ display) is the next piece of software, written to this schematic.
 - **Check the power rails.** Many long breadboards split their rails in the middle; bridge
   them.
 - **Keep the display and its wires away from the mixer,** and later from the ferrite rod.
+- **On the air, try a USB power bank** in place of the PC's USB port. A PC's 5 V supply often
+  carries noise right in the AM band; FB1 and the 100 µF take out some of it, not all. The
+  bench tests with the HackRF by cable don't need it.
 - **Check electrolytic capacitors:** the stripe marks the − side.
