@@ -105,6 +105,9 @@ can do it, what the decoder needs, and what in a radio can spoil the phase.
 - A longer bench run decoded about 20,000 blocks with under 0.1% lost, with program processed
   to −95% and +125% peaks
 - Not yet tested on a licensed AM station, in a car, or against real night-time recordings
+- One setting only: 94 bits a second (93.75 exactly), one nudge per bit. Faster, slower and
+  two-stream (QPSK) versions were tried and none did better on a real radio; they are kept on
+  the `experimental-qpsk` branch for comparison
 - Prior-art and patent search done in November 2026; attorney review still to come
 
 ## What's in this folder

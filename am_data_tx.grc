@@ -143,36 +143,6 @@ blocks:
     coordinate: [1568, 272.0]
     rotation: 0
     state: enabled
-- name: data_rate
-  id: variable_qtgui_chooser
-  parameters:
-    comment: ''
-    gui_hint: ''
-    label: Bit rate (bit/s)
-    label0: '46.875'
-    label1: 93.75 (default)
-    label2: ''
-    label3: ''
-    label4: ''
-    labels: '[]'
-    num_opts: '2'
-    option0: '46.875'
-    option1: '93.75'
-    option2: '2'
-    option3: '3'
-    option4: '4'
-    options: '[0, 1, 2]'
-    orient: Qt.QHBoxLayout
-    type: real
-    value: '93.75'
-    widget: radio_buttons
-  states:
-    bus_sink: false
-    bus_source: false
-    bus_structure: null
-    coordinate: [1880, 264.0]
-    rotation: 0
-    state: enabled
 - name: hi_cut
   id: variable_qtgui_range
   parameters:
@@ -670,34 +640,34 @@ blocks:
       Output : the same signal with the data added as slow phase modulation, y = x\
       \ * e^(j*theta).\n         The envelope is untouched, so envelope detectors\
       \ see nothing.\n\nThe parameters, the group schedule and the text sources are\
-      \ described in pmds.encoder.\nThe sample rate has to be a whole multiple of the\
-      \ bit rate: 192000, 96000 or 48000. At any\nother rate the bit rate comes out\
-      \ wrong, and this block prints a warning.\nThe pmds package has to be importable: install\
-      \ it once from the radioconda prompt with\n    pip install -e <the folder that\
-      \ holds pmds>\nor keep the pmds folder beside the flowgraph and start GNU Radio\
-      \ Companion from there.\n\"\"\"\nimport os\nimport sys\n\nimport numpy as np\n\
-      from gnuradio import gr\n\ntry:\n    from pmds.encoder import Encoder\nexcept\
-      \ ImportError:                                  # not installed: look in the\
-      \ working folder\n    sys.path.insert(0, os.getcwd())\n    try:\n        from\
-      \ pmds.encoder import Encoder\n    except ImportError:\n        raise ImportError('PMDS:\
-      \ the pmds package was not found. Install it once with '\n                 \
-      \         '\"pip install -e <folder that holds pmds>\", or start GNU Radio '\n\
-      \                          'Companion from that folder.') from None\n\n\nclass\
-      \ blk(Encoder, gr.sync_block):\n    \"\"\"PMDS encoder: RDS-style station data\
-      \ on the carrier's phase. Parameters and text\n    sources are described in\
-      \ pmds.encoder.\"\"\"\n\n    strict_rate = False       # a sample rate the bit\
-      \ rate doesn't divide: warn, don't stop\n\n    def __init__(self, samp_rate=192000, data_on=1,\
-      \ deviation=8.6, bit_rate=93.75, fmt='compact',\n                 call='WAMD',\
-      \ pi='', pty=4, tp=0, ta=0, ps='AM 1710', ps_upper=1, ps_file='',\n        \
-      \         rt='', rt_file='C:/RadioDJv2/Now_Playing.txt', rt_len=64, rt_every=1,\n\
-      \                 facility_id=0, af='', ext_every=8,\n            \
-      \     alert=0, alert_text='This is a test of the AM data alert flag. This is\
-      \ only a test.',\n                 alert_file='', rt_program=''):\n        gr.sync_block.__init__(self,\
-      \ name='PMDS Encoder',\n                               in_sig=[np.complex64],\
-      \ out_sig=[np.complex64])\n        Encoder.__init__(self, samp_rate=samp_rate,\
-      \ data_on=data_on, deviation=deviation,\n                         bit_rate=bit_rate,\
-      \ fmt=fmt, call=call, pi=pi, pty=pty, tp=tp, ta=ta, ps=ps,\n               \
-      \          ps_upper=ps_upper, ps_file=ps_file, rt=rt, rt_file=rt_file, rt_len=rt_len,\n\
+      \ described in pmds.encoder.\nThe bit rate is 93.75 bit/s, and the sample rate\
+      \ has to be a whole multiple of it: 192000,\n96000 or 48000. At any other rate\
+      \ the bit rate comes out wrong, and this block prints a warning.\nThe pmds package\
+      \ has to be importable: install it once from the radioconda prompt with\n  \
+      \  pip install -e <the folder that holds pmds>\nor keep the pmds folder beside\
+      \ the flowgraph and start GNU Radio Companion from there.\n\"\"\"\nimport os\n\
+      import sys\n\nimport numpy as np\nfrom gnuradio import gr\n\ntry:\n    from\
+      \ pmds.encoder import Encoder\nexcept ImportError:                         \
+      \         # not installed: look in the working folder\n    sys.path.insert(0,\
+      \ os.getcwd())\n    try:\n        from pmds.encoder import Encoder\n    except\
+      \ ImportError:\n        raise ImportError('PMDS: the pmds package was not found.\
+      \ Install it once with '\n                          '\"pip install -e <folder\
+      \ that holds pmds>\", or start GNU Radio '\n                          'Companion\
+      \ from that folder.') from None\n\n\nclass blk(Encoder, gr.sync_block):\n  \
+      \  \"\"\"PMDS encoder: RDS-style station data on the carrier's phase. Parameters\
+      \ and text\n    sources are described in pmds.encoder.\"\"\"\n\n    strict_rate\
+      \ = False       # a sample rate the bit rate doesn't divide: warn, don't stop\n\
+      \n    def __init__(self, samp_rate=192000, data_on=1, deviation=8.6, call='WAMD',\
+      \ pi='', pty=4,\n                 tp=0, ta=0, ps='AM 1710', ps_upper=1, ps_file='',\n\
+      \                 rt='', rt_file='C:/RadioDJv2/Now_Playing.txt', rt_len=64,\
+      \ rt_every=1,\n                 facility_id=0, af='', ext_every=8,\n       \
+      \          alert=0, alert_text='This is a test of the AM data alert flag. This\
+      \ is only a test.',\n                 alert_file='', rt_program=''):\n     \
+      \   gr.sync_block.__init__(self, name='PMDS Encoder',\n                    \
+      \           in_sig=[np.complex64], out_sig=[np.complex64])\n        Encoder.__init__(self,\
+      \ samp_rate=samp_rate, data_on=data_on, deviation=deviation,\n             \
+      \            call=call, pi=pi, pty=pty, tp=tp, ta=ta, ps=ps, ps_upper=ps_upper,\n\
+      \                         ps_file=ps_file, rt=rt, rt_file=rt_file, rt_len=rt_len,\n\
       \                         rt_every=rt_every, facility_id=facility_id, af=af,\n\
       \                         ext_every=ext_every, alert=alert, alert_text=alert_text,\n\
       \                         alert_file=alert_file, rt_program=rt_program)\n\n\
@@ -709,14 +679,12 @@ blocks:
     alert_file: ''''''
     alert_text: alert_msg
     alias: ''
-    bit_rate: data_rate
     call: '''WAMD'''
     comment: ''
     data_on: data_on if stereo == 0 else 0
     deviation: data_dev
     ext_every: '8'
     facility_id: '0'
-    fmt: '''compact'''
     maxoutbuf: '0'
     minoutbuf: '0'
     pi: ''''''
@@ -734,20 +702,19 @@ blocks:
     tp: '0'
   states:
     _io_cache: '(''PMDS Encoder'', ''blk'', [(''samp_rate'', ''192000''), (''data_on'',
-      ''1''), (''deviation'', ''8.6''), (''bit_rate'', ''93.75''), (''fmt'', "''compact''"),
-      (''call'', "''WAMD''"), (''pi'', "''''"), (''pty'', ''4''), (''tp'', ''0''),
-      (''ta'', ''0''), (''ps'', "''AM 1710''"), (''ps_upper'', ''1''), (''ps_file'',
-      "''''"), (''rt'', "''''"), (''rt_file'', "''C:/RadioDJv2/Now_Playing.txt''"),
-      (''rt_len'', ''64''), (''rt_every'', ''1''), (''facility_id'', ''0''), (''af'',
-      "''''"), (''ext_every'', ''8''), (''alert'', ''0''), (''alert_text'',
-      "''This is a test of the AM data alert flag. This is only a test.''"), (''alert_file'',
-      "''''"), (''rt_program'', "''''")], [(''0'', ''complex'', 1)], [(''0'', ''complex'',
-      1)], "PMDS encoder: RDS-style station data on the carrier''s phase. Parameters
-      and text\n    sources are described in pmds.encoder.", [''af'', ''alert'', ''alert_file'',
-      ''alert_text'', ''bit_rate'', ''call'', ''data_on'', ''deviation'', ''ext_every'',
-      ''facility_id'', ''fmt'', ''pi'', ''ps'', ''ps_file'', ''ps_upper'',
-      ''pty'', ''rt'', ''rt_every'', ''rt_file'', ''rt_len'', ''rt_program'', ''samp_rate'',
-      ''ta'', ''tp''])'
+      ''1''), (''deviation'', ''8.6''), (''call'', "''WAMD''"), (''pi'', "''''"),
+      (''pty'', ''4''), (''tp'', ''0''), (''ta'', ''0''), (''ps'', "''AM 1710''"),
+      (''ps_upper'', ''1''), (''ps_file'', "''''"), (''rt'', "''''"), (''rt_file'',
+      "''C:/RadioDJv2/Now_Playing.txt''"), (''rt_len'', ''64''), (''rt_every'', ''1''),
+      (''facility_id'', ''0''), (''af'', "''''"), (''ext_every'', ''8''), (''alert'',
+      ''0''), (''alert_text'', "''This is a test of the AM data alert flag. This is
+      only a test.''"), (''alert_file'', "''''"), (''rt_program'', "''''")], [(''0'',
+      ''complex'', 1)], [(''0'', ''complex'', 1)], "PMDS encoder: RDS-style station
+      data on the carrier''s phase. Parameters and text\n    sources are described
+      in pmds.encoder.", [''af'', ''alert'', ''alert_file'', ''alert_text'', ''call'',
+      ''data_on'', ''deviation'', ''ext_every'', ''facility_id'', ''pi'', ''ps'',
+      ''ps_file'', ''ps_upper'', ''pty'', ''rt'', ''rt_every'', ''rt_file'', ''rt_len'',
+      ''rt_program'', ''samp_rate'', ''ta'', ''tp''])'
     bus_sink: false
     bus_source: false
     bus_structure: null
@@ -1036,7 +1003,7 @@ blocks:
   parameters:
     alias: ''
     comment: ''
-    note: 'PMDS compact groups, 93.75 bit/s at 8.6 deg. Set facility_id and af (e.g. 95.5,
+    note: 'PMDS, 93.75 bit/s at 8.6 deg. Set facility_id and af (e.g. 95.5,
       750) in the encoder; rt_file = Now_Playing.txt or nowplaying.json.
       rt_program = path to a text file holding a Stereo Tool style rotation line (overrides
       rt_file). Alert: flag + PTY 31 (30 = test), TEST TEXT ONLY.'

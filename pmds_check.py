@@ -15,9 +15,8 @@ complex baseband (GRC File Sink, complex), with no radio in the loop.
 
     python pmds_check.py pmds_tx.cfile [--rate 192000]
 
-It runs the tuner's own data path (1 Hz carrier PLL, 6 kHz data channel, the PmdsDecoders
-from pmds_addon.py at every rate, each trying both the compact and the RBDS framing),
-prints every group as it decodes, then a summary with the block counts.
+It runs the tuner's own data path (1 Hz carrier PLL, 6 kHz data channel, the PmdsDecoder
+from pmds_addon.py), prints every group as it decodes, then a summary with the block counts.
 Needs pmds_addon.py and the pmds package beside it (or this folder installed).
 """
 import argparse
@@ -38,15 +37,15 @@ def _level(f):
 
 
 def show(fr, kind, f):
-    t = '%7.1f s  %-7s %-6g' % (fr.now(), fr.fmt, fr.bit_rate)
+    t = '%7.1f s ' % fr.now()
     fix = ' (1 bit fixed)' if f.get('fixed') else ''
     if kind == 'core':
-        print('%s %-4s PI %04X %-4s PTY %2d TP %d TA %d alert %d  PS[%d] "%s"%s'
-              % (t, f.get('group', 'core'), f['pi'], pi_to_callsign(f['pi']) or '----', f['pty'], f['tp'],
+        print('%s core PI %04X %-4s PTY %2d TP %d TA %d alert %d  PS[%d] "%s"%s'
+              % (t, f['pi'], pi_to_callsign(f['pi']) or '----', f['pty'], f['tp'],
                  f['ta'], f['alert'], f['seg'], f['half'], fix))
     elif kind == 'rt':
-        print('%s %-4s seg %d %s  "%s"%s%s' % (t, f.get('group', 'rt'), f['seg'], 'AB'[f['ab']],
-                                               f['text'].replace('\r', '|'), _level(f), fix))
+        print('%s rt   seg %d %s  "%s"%s%s' % (t, f['seg'], 'AB'[f['ab']], f['text'].replace('\r', '|'),
+                                             _level(f), fix))
     elif kind == 'ext':
         print('%s ext  %s%s' % (t, f['info'], fix))
     else:
@@ -65,22 +64,17 @@ def main():
     src = blocks.file_source(gr.sizeof_gr_complex, a.file, False)
     chan = filter.fir_filter_ccf(fs_in // ch, firdes.low_pass(1.0, fs_in, 10000, 4000))
     tb.connect(src, chan)
-    pll, dlp, decs = data_path(tb, chan, ch)
-    for d in decs:
-        d.log = show
+    pll, dlp, dec = data_path(tb, chan, ch)
+    dec.log = show
     tb.run()
     print()
-    for d in decs:
-        for fr in d.framers:
-            if not (fr.groups or fr.synced):
-                continue
-            c = fr.counts
-            n = max(1, sum(c.values()))
-            print('%-7s %-6g groups %4d  %-7s  blocks %d: clean %.1f%%  fixed %.1f%%  lost %.1f%%  '
-                  'data %4.1f deg  PS "%s"  RT "%s"'
-                  % (fr.fmt, fr.bit_rate, fr.groups, 'synced' if fr.synced else 'no sync', sum(c.values()),
-                     100.0 * c['clean'] / n, 100.0 * c['fixed'] / n, 100.0 * c['lost'] / n,
-                     fr.dev_deg(), fr.ps or '', fr.rt))
+    fr = dec.best()
+    c = fr.counts
+    n = max(1, sum(c.values()))
+    print('groups %4d  %-7s  blocks %d: clean %.1f%%  fixed %.1f%%  lost %.1f%%  data %4.1f deg  '
+          'PS "%s"  RT "%s"'
+          % (fr.groups, 'synced' if fr.synced else 'no sync', sum(c.values()), 100.0 * c['clean'] / n,
+             100.0 * c['fixed'] / n, 100.0 * c['lost'] / n, fr.dev_deg(), fr.ps or '', fr.rt))
 
 
 if __name__ == '__main__':

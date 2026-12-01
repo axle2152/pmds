@@ -21,7 +21,8 @@ envelope detectors see nothing. The GNU Radio block in pmds_encoder.py is a thin
 Physical layer
   biphase, one sine cycle per bit: a 1 swings the phase + then -, a 0 swings it - then +.
   Phase is zero at every bit boundary and there is no energy at DC.
-  bit_rate  : 23.4375, 46.875, 93.75 or 187.5 bit/s
+  bit_rate  : 93.75 bit/s, the only rate (other rates and modulations are on the
+              experimental-qpsk branch; asking for one is a ValueError)
   samp_rate : a whole multiple of the bit rate (192 kHz, 96 kHz and 48 kHz are; 44.1 kHz and
               2 Msps are not). A bit is a whole number of samples, so any other rate puts the
               bit rate off; past the specification's 50 ppm the encoder refuses to run
@@ -29,10 +30,8 @@ Physical layer
               block does.
   deviation : peak phase in degrees
 
-Chosen operating point: compact framing, 93.75 bit/s, 8.6 deg (the defaults). 8.6 deg keeps
-the synchronous-detector tone 45 dB below 100% modulation. The other rates
-and the RBDS-native framing ('rbds') stay available for comparison on the bench. Group
-layouts are in pmds.codec.
+Operating point: 93.75 bit/s at 8.6 deg (the default deviation). 8.6 deg keeps the
+synchronous-detector tone 45 dB below 100% modulation. Group layouts are in pmds.codec.
 
 Alerts: alert = 1 (test, PTY 30) or 2 (emergency, PTY 31) sets the alert flag; RadioText then
 carries the alert text (64-character pages, each sent twice) and extended groups pause.
@@ -51,30 +50,34 @@ import time
 
 import numpy as np
 
-from .codec import (RT_MAX, AF_MAX, callsign_to_pi, text_to_codes, codes_to_text, core_group,
-                    rt_segments, rt_group, ext_station, af_code, ext_af, ext_clock, ext_rtplus,
-                    rtplus_tags, blocks_to_bits, rbds_0a, rbds_rt_segments, rbds_2a)
+from .codec import (BIT_RATE, RT_MAX, AF_MAX, callsign_to_pi, text_to_codes, codes_to_text,
+                    core_group, rt_segments, rt_group, ext_station, af_code, ext_af, ext_clock,
+                    ext_rtplus, rtplus_tags, blocks_to_bits)
 from .sources import parse_rt_program, now_playing_json, read_text
 
 
 class Encoder:
-    """PMDS encoder. Same parameters as the GNU Radio block. start() begins polling the text
-    files, modulate(x) adds the data to each run of samples, stop() ends the polling."""
+    """PMDS encoder. Same parameters as the GNU Radio block, plus bit_rate, which is there so
+    an old script asking for another rate is told why it can't have one. start() begins
+    polling the text files, modulate(x) adds the data to each run of samples, stop() ends the
+    polling."""
 
     RATE_PPM = 50.0           # the specification's limit on the bit rate
     strict_rate = True        # a sample rate that breaks it: ValueError (False: a warning)
 
-    def __init__(self, samp_rate=192000, data_on=1, deviation=8.6, bit_rate=93.75, fmt='compact',
-                 call='WAMD', pi='', pty=4, tp=0, ta=0, ps='AM 1710', ps_upper=1, ps_file='',
+    def __init__(self, samp_rate=192000, data_on=1, deviation=8.6, bit_rate=BIT_RATE, call='WAMD',
+                 pi='', pty=4, tp=0, ta=0, ps='AM 1710', ps_upper=1, ps_file='',
                  rt='', rt_file='C:/RadioDJv2/Now_Playing.txt', rt_len=64, rt_every=1,
                  facility_id=0, af='', ext_every=8,
                  alert=0, alert_text='This is a test of the AM data alert flag. This is only a test.',
                  alert_file='', rt_program=''):
+        if float(bit_rate) != BIT_RATE:
+            raise ValueError('PMDS runs at %g bit/s only (asked for %g); other rates are on the '
+                             'experimental-qpsk branch' % (BIT_RATE, float(bit_rate)))
         self.samp_rate = samp_rate
         self.data_on = data_on
         self.deviation = deviation
-        self.bit_rate = bit_rate
-        self.fmt = fmt
+        self.bit_rate = BIT_RATE
         self.call = call
         self.pi = pi
         self.pty = pty
@@ -307,8 +310,6 @@ class Encoder:
     def next_group(self):
         """The next group: N core groups (PS parts in turn), then one RT segment.
         Returns (kind, blocks, bits per block)."""
-        if str(self.fmt).lower().startswith('rbds'):
-            return self._next_rbds()
         level = self._alert_level()
         if level != self._alert_lvl:                       # alert starts, changes level or ends:
             self._alert_lvl = level                        # its text starts over from the first page
@@ -340,24 +341,6 @@ class Encoder:
             self._ps_seg ^= 1
         self._slot += 1
         return kind, blocks, 47
-
-    def _next_rbds(self):
-        codes = self._rt_codes()
-        segs = rbds_rt_segments(codes, self.rt_len)
-        every = int(self.rt_every)
-        pi, tp = self.station_pi(), int(self.tp)
-        level = self._alert_level()
-        pty = (30 if level == 1 else 31) if level else int(self.pty)   # RBDS: 31 Emergency, 30 Test
-        if segs and every > 0 and self._seq % (every + 1) == every:
-            self._seg %= len(segs)
-            kind, blocks = '2A/%d' % self._seg, rbds_2a(pi, pty, tp, self._ab, self._seg, segs[self._seg])
-            self._seg += 1
-        else:
-            s = self._ps_seg % 4
-            kind, blocks = '0A/%d' % s, rbds_0a(pi, pty, tp, int(self.ta), 1, s, self._ps_codes())
-            self._ps_seg = (s + 1) % 4
-        self._seq += 1
-        return kind, blocks, 26
 
     # ---- waveform ----------------------------------------------------------------------
     def _spb(self):
@@ -455,8 +438,8 @@ class Encoder:
     def start(self):
         self._spb()                                  # a sample rate that can't work: say so now
         if not self.quiet:
-            print('PMDS: %s, PI %04X (%s), PTY %d, %.5g bit/s, +/-%g deg'
-                  % (self.fmt, self.station_pi(), self.call, int(self.pty), float(self.bit_rate),
+            print('PMDS: PI %04X (%s), PTY %d, %.5g bit/s, +/-%g deg'
+                  % (self.station_pi(), self.call, int(self.pty), float(self.bit_rate),
                      float(self.deviation)), flush=True)
         self._stop.clear()
         stamps = {}

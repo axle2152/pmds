@@ -14,12 +14,12 @@ Offline PMDS channel test: encoder -> skywave simulator -> the receiver's data p
 no hardware, as fast as the PC runs. Same blocks as the real chain: pmds_encoder.blk,
 skywave_channel.blk, the 1 Hz carrier PLL and PmdsDecoder from pmds_addon.
 
-    python pmds_channel_test.py                       # every preset, compact 93.75 at 8.6 deg, 3 seeds
+    python pmds_channel_test.py                       # every preset, 8.6 deg, 3 seeds
     python pmds_channel_test.py --alert               # how long an alert takes to show, per preset
-    python pmds_channel_test.py --formats rbds --rates 187.5 --presets night2 --program bass --dev 15
-    python pmds_channel_test.py --presets night2,flutter --rates 46.875,93.75 --secs 300
+    python pmds_channel_test.py --presets night2 --program bass --dev 15
+    python pmds_channel_test.py --presets night2,flutter --secs 300
     python pmds_channel_test.py --presets night2 --audibility
-    python pmds_channel_test.py --presets steady,night2 --rates 93.75 --dev 10 --ipm 3 --program bass
+    python pmds_channel_test.py --presets steady,night2 --dev 10 --ipm 3 --program bass
     python pmds_channel_test.py --presets steady,night1 --co -10            # another station on the channel
     python pmds_channel_test.py --presets night1 --co -6 --co-pmds          # ... carrying PMDS as well
 
@@ -98,12 +98,13 @@ def _program(tb, seed):
     return f2c
 
 
-def run(preset, rate, seed, secs, cn, data_on=True, keep_env=False, fmt='compact', alert=False):
+def run(preset, seed, secs, cn, data_on=True, keep_env=False, alert=False):
+    rate = enc.BIT_RATE
     tb = gr.top_block()
     head = blocks.head(gr.sizeof_gr_complex, int(secs * FS))
     E = AlertCycler if alert else enc_gr.blk
-    e = E(samp_rate=FS, data_on=1 if data_on else 0, deviation=DEV, bit_rate=rate, fmt=fmt,
-          call='WAMD', ps=PS, rt=RT, rt_file='', facility_id=73977, af='95.5')
+    e = E(samp_rate=FS, data_on=1 if data_on else 0, deviation=DEV, call='WAMD', ps=PS, rt=RT,
+          rt_file='', facility_id=73977, af='95.5')
     e.quiet = True
     ch = sky.blk(samp_rate=FS, preset=preset, cn_db=cn, ipm_deg=IPM, seed=seed, sky_db=SKY_DB)
     ch.quiet = True
@@ -111,8 +112,8 @@ def run(preset, rate, seed, secs, cn, data_on=True, keep_env=False, fmt='compact
     air = ch                                          # what the receiver hears
     if CO_DB is not None:                             # the other station: own program, own path
         head2 = blocks.head(gr.sizeof_gr_complex, int(secs * FS))
-        e2 = enc_gr.blk(samp_rate=FS, data_on=1 if CO_PMDS else 0, deviation=DEV, bit_rate=rate, fmt=fmt,
-                        call='KZZZ', ps='OTHER', rt=CO_RT, rt_file='', facility_id=12345, af='101.1')
+        e2 = enc_gr.blk(samp_rate=FS, data_on=1 if CO_PMDS else 0, deviation=DEV, call='KZZZ', ps='OTHER',
+                        rt=CO_RT, rt_file='', facility_id=12345, af='101.1')
         e2.quiet = True
         if not CO_STEP:                               # its bits and blocks fall anywhere against ours
             e2.phase(int(np.random.default_rng(seed).integers(1, 94 * FS / rate)))
@@ -130,7 +131,7 @@ def run(preset, rate, seed, secs, cn, data_on=True, keep_env=False, fmt='compact
                                         2 * math.pi * PLL_PULL_HZ / FS, -2 * math.pi * PLL_PULL_HZ / FS)
     ta = firdes.low_pass(1.0, FS, 500.0, 300.0, filter.window.WIN_HAMMING)
     dlp = filter.fir_filter_ccf(FS // PMDS_FS, ta)
-    d = PmdsDecoder(PMDS_FS, rate)
+    d = PmdsDecoder(PMDS_FS)
     d.LOCAL_BITS, d.ENV_FLOOR = {'local': (4, None), 'carrier': (0, None),
                                  'envelope': (0, FLOOR or 0.25)}[NORM]
     d._clear()
@@ -141,16 +142,12 @@ def run(preset, rate, seed, secs, cn, data_on=True, keep_env=False, fmt='compact
 
     def others(rt):                                       # is one of the other station's segments in it?
         return any(rt[i:i + 8] == other_rt[i:i + 8] != want_rt[i:i + 8] for i in range(0, len(rt), 8))
-    gsec = (104.0 if fmt == 'rbds' else 94.0) / rate
+    gsec = 94.0 / rate
     want_pi = enc.callsign_to_pi('WAMD')
     want_ps = enc.codes_to_text(enc.text_to_codes(PS, True)).ljust(8)[:8]
     want_rt = enc.codes_to_text(enc.text_to_codes(RT))
 
     def log(dec, kind, f):
-        if dec.fmt != fmt:                                # the other framing found "sync": a false group
-            stats['wrong'] += 1
-            stats['shown'] += 1 if dec.pi is not None else 0
-            return
         if kind == 'core' and f['pi'] != want_pi:
             stats['wrong'] += 1                           # passed its check with another PI
             if f['fixed']:
@@ -178,8 +175,8 @@ def run(preset, rate, seed, secs, cn, data_on=True, keep_env=False, fmt='compact
         env = blocks.vector_sink_f()
         tb.connect(air, mag, env)
     tb.run()
-    fr = d.rbds if fmt == 'rbds' else d.compact
-    sent = secs * rate / (104.0 if fmt == 'rbds' else 94.0)
+    fr = d.compact
+    sent = secs * rate / 94.0
     if alert:
         return alert_score(stats['alerts'], gsec, secs)
     return {'groups': 100.0 * fr.groups / sent, 'ps_t': stats['ps_t'], 'rt_t': stats['rt_t'],
@@ -261,8 +258,6 @@ def main():
                     help='comma list; the hf_ presets are the older shortwave-style ones')
     ap.add_argument('--sky-db', type=float, default=-6.0,
                     help='mush preset: sky wave relative to ground wave, dB')
-    ap.add_argument('--rates', default='93.75', help='comma list; 93.75 is the chosen rate')
-    ap.add_argument('--formats', default='compact', help='compact, rbds or both')
     ap.add_argument('--seeds', type=int, default=3)
     ap.add_argument('--secs', type=float, default=180)
     ap.add_argument('--cn', type=float, default=30.0, help='mean C/N in 10 kHz, dB')
@@ -287,53 +282,48 @@ def main():
     global DEV, IPM, PROGRAM, NORM, FLOOR, SKY_DB, CO_DB, CO_HZ, CO_PMDS, CO_STEP
     DEV, IPM, PROGRAM, NORM, FLOOR, SKY_DB = a.dev, a.ipm, a.program, a.norm, a.env_floor, a.sky_db
     CO_DB, CO_HZ, CO_PMDS, CO_STEP = a.co, a.co_offset, a.co_pmds, a.co_step
-    rates = [float(r) for r in a.rates.split(',')]
     fmt = lambda v: '  -- ' if v is None else '%5.0f' % v
     print('C/N %g dB, data +/-%g deg, IPM %g deg, %s program, %d s per run, %d seeds%s' % (
         a.cn, a.dev, a.ipm, a.program, a.secs, a.seeds,
         '' if a.co is None else ', another station %+g dB, %g Hz off%s' % (
             a.co, a.co_offset, (', with PMDS' + (' in step' if a.co_step else '')) if a.co_pmds else '')))
     if a.alert:
-        print('%-10s %-8s %8s  %9s  %-22s %-14s %s' % ('preset', 'format', 'bit/s', 'shown',
-                                                     'until shown: med / worst', 'cleared: med', 'stuck'))
+        print('%-10s %9s  %-22s %-14s %s' % ('preset', 'shown', 'until shown: med / worst', 'cleared: med',
+                                             'stuck'))
         for preset in a.presets.split(','):
-            for framing in a.formats.split(','):
-                for rate in rates:
-                    rs = [run(preset, rate, s + 1, a.secs, a.cn, fmt=framing, alert=True) for s in range(a.seeds)]
-                    on = sum((r['on'] for r in rs), [])
-                    off = sum((r['off'] for r in rs), [])
-                    n = sum(r['alerts'] for r in rs)
-                    med = lambda v: '%5.1f s' % float(np.median(v)) if v else '   --'
-                    print('%-10s %-8s %8g  %4d/%-4d  %s / %-12s %-14s %d' % (
-                        preset, framing, rate, len(on), n, med(on), ('%5.1f s' % max(on)) if on else '--',
-                        med(off), sum(r['false'] for r in rs)), flush=True)
+            rs = [run(preset, s + 1, a.secs, a.cn, alert=True) for s in range(a.seeds)]
+            on = sum((r['on'] for r in rs), [])
+            off = sum((r['off'] for r in rs), [])
+            n = sum(r['alerts'] for r in rs)
+            med = lambda v: '%5.1f s' % float(np.median(v)) if v else '   --'
+            print('%-10s %4d/%-4d  %s / %-12s %-14s %d' % (
+                preset, len(on), n, med(on), ('%5.1f s' % max(on)) if on else '--',
+                med(off), sum(r['false'] for r in rs)), flush=True)
         return
-    print('%-10s %-8s %8s  %7s %6s %6s %8s%s%s' % ('preset', 'format', 'bit/s', 'groups', 'PS s', 'RT s', 'wrong',
-                                           '   other s  mixed' if a.co_pmds else '',
-                                           '   data AM: median / worst 10% / worst s' if a.audibility else ''))
-    cases = [(f, r) for f in a.formats.split(',') for r in rates]
+    print('%-10s %7s %6s %6s %8s%s%s' % ('preset', 'groups', 'PS s', 'RT s', 'wrong',
+                                         '   other s  mixed' if a.co_pmds else '',
+                                         '   data AM: median / worst 10% / worst s' if a.audibility else ''))
     for preset in a.presets.split(','):
-        for framing, rate in cases:
-            rs = [run(preset, rate, s + 1, a.secs, a.cn, fmt=framing) for s in range(a.seeds)]
-            g = np.mean([r['groups'] for r in rs])
-            ps = [r['ps_t'] for r in rs if r['ps_t'] is not None]
-            rt = [r['rt_t'] for r in rs if r['rt_t'] is not None]
-            line = '%-10s %-8s %8g  %6.0f%% %6s %6s %4d/%-3d' % (
-                preset, framing, rate, g, fmt(np.mean(ps) if len(ps) == len(rs) else None),
-                fmt(np.mean(rt) if len(rt) == len(rs) else None), sum(r['shown'] for r in rs),
-                sum(r['wrong'] for r in rs))
-            if a.co_pmds:
-                line += '   %6.0f %5.1f%%' % (np.mean([r['other'] for r in rs]), np.mean([r['mixed'] for r in rs]))
-            if a.audibility:
-                aud, prog = [], []
-                for s in range(a.seeds):             # noise off: it would only show the noise turning
-                    on = run(preset, rate, s + 1, a.secs, 99.0, keep_env=True, fmt=framing)
-                    off = run(preset, rate, s + 1, a.secs, 99.0, data_on=False, keep_env=True, fmt=framing)
-                    aud.append(audibility(on['env'], off['env']))
-                    prog.append(program_level(off['env']))
-                m = np.mean(aud, axis=0)
-                line += '   %6.1f / %6.1f / %6.1f dB   (program %5.1f dB)' % (tuple(m) + (np.mean(prog),))
-            print(line, flush=True)
+        rs = [run(preset, s + 1, a.secs, a.cn) for s in range(a.seeds)]
+        g = np.mean([r['groups'] for r in rs])
+        ps = [r['ps_t'] for r in rs if r['ps_t'] is not None]
+        rt = [r['rt_t'] for r in rs if r['rt_t'] is not None]
+        line = '%-10s %6.0f%% %6s %6s %4d/%-3d' % (
+            preset, g, fmt(np.mean(ps) if len(ps) == len(rs) else None),
+            fmt(np.mean(rt) if len(rt) == len(rs) else None), sum(r['shown'] for r in rs),
+            sum(r['wrong'] for r in rs))
+        if a.co_pmds:
+            line += '   %6.0f %5.1f%%' % (np.mean([r['other'] for r in rs]), np.mean([r['mixed'] for r in rs]))
+        if a.audibility:
+            aud, prog = [], []
+            for s in range(a.seeds):                 # noise off: it would only show the noise turning
+                on = run(preset, s + 1, a.secs, 99.0, keep_env=True)
+                off = run(preset, s + 1, a.secs, 99.0, data_on=False, keep_env=True)
+                aud.append(audibility(on['env'], off['env']))
+                prog.append(program_level(off['env']))
+            m = np.mean(aud, axis=0)
+            line += '   %6.1f / %6.1f / %6.1f dB   (program %5.1f dB)' % (tuple(m) + (np.mean(prog),))
+        print(line, flush=True)
     print('PS / RT "--" means at least one run never showed the whole thing.')
 
 

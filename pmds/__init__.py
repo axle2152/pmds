@@ -18,7 +18,7 @@ mono AM carrier. Reference encoder and decoder, pure Python and numpy, no GNU Ra
     pmds.sources   RadioText rotation line and now-playing files
     pmds.encoder   Encoder: group schedule and phase waveform
     pmds.framer    block sync, correction and group parsing
-    pmds.demod     Demodulator: bits from the carrier's phase, then the framers
+    pmds.demod     Demodulator: bits from the carrier's phase, then the framer
 """
 from .codec import callsign_to_pi, pi_to_callsign, text_to_codes, codes_to_text
 from .encoder import Encoder

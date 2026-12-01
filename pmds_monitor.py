@@ -13,11 +13,11 @@ PMDS data monitor: what the decoder really sees, block by block.
 
 Opened from the all-mode-receiver tuner on AM, with the PMDS add-on installed (press I, or
 click the station detail line in the Advanced window).
-  top line   station, format and bit rate of the framer the receiver is showing
+  top line   the station on show, and whether the decoder holds block sync
   counts     blocks since tuning and over the last minute: clean / fixed (one bit repaired) / lost
   strip      the last 150 blocks, oldest left: green clean, amber fixed, red lost,
              blue tick = sync found, grey tick = sync lost
-  strict     turns error correction off in every decoder, so the counts show the raw channel
+  strict     turns error correction off, so the counts show the raw channel
              (a block that needed a repair counts as lost, and its data is not used)
   log        every group as it decodes
 """
@@ -92,32 +92,28 @@ class PmdsMonitor:
         if self._hooked is tb:
             return
         self._unhook()
-        for d in tb.pmds:
-            d.log = self._log
+        tb.decoder.log = self._log
         self._hooked = tb
         tb.set_pmds_strict(self.strict.get())
         self.lines.append('--- receiver started ---')
 
     def _unhook(self):
-        if self._hooked is not None:
-            for d in self._hooked.pmds:
-                if d.log == self._log:
-                    d.log = None
+        if self._hooked is not None and self._hooked.decoder.log == self._log:
+            self._hooked.decoder.log = None
         self._hooked = None
 
     def _log(self, fr, kind, f):                  # GNU Radio thread: build the line, queue it
-        t = '%7.1f s  %-7s %-6g' % (fr.now(), fr.fmt, fr.bit_rate)
+        t = '%7.1f s ' % fr.now()
         fix = '  (1 bit fixed)' if f.get('fixed') else ''
-        grp = f.get('group', '')
         if kind == 'core':
             call = pi_to_callsign(f['pi']) or '----'
-            line = '%s %-3s PI %04X %-4s PTY %2d TP %d TA %d%s  PS[%d] "%s"%s' % (
-                t, grp or 'ps', f['pi'], call, f['pty'], f['tp'], f['ta'],
+            line = '%s ps  PI %04X %-4s PTY %2d TP %d TA %d%s  PS[%d] "%s"%s' % (
+                t, f['pi'], call, f['pty'], f['tp'], f['ta'],
                 '  ALERT' if f.get('alert') else '', f['seg'], f['half'], fix)
         elif kind == 'rt':
             level = {1: '  ALERT: test', 2: '  ALERT: emergency'}.get(f.get('alert'), '')
-            line = '%s %-3s RT[%d] %s "%s"%s%s' % (t, grp or 'rt', f['seg'], 'AB'[f['ab']],
-                                                   f['text'].replace('\r', '|'), level, fix)
+            line = '%s rt  RT[%d] %s "%s"%s%s' % (t, f['seg'], 'AB'[f['ab']],
+                                                 f['text'].replace('\r', '|'), level, fix)
         elif kind == 'ext':
             line = '%s ext %s%s' % (t, f.get('info', ''), fix)
         else:
@@ -129,15 +125,14 @@ class PmdsMonitor:
         if self.win is None:
             return
         tb = self.get_tb()
-        if tb is not None and hasattr(tb, 'pmds_framers'):
+        if tb is not None and hasattr(tb, 'pmds_best'):
             self._hook(tb)
             fr = tb.pmds_best()
             if fr.pi is not None or fr.synced:
                 pi = '%04X %s' % (fr.pi, pi_to_callsign(fr.pi) or '') if fr.pi is not None else 'no PI yet'
-                self.head.set('%-16s "%s"   %s %g bit/s   %s' % (pi, fr.ps or '', fr.fmt, fr.bit_rate,
-                                                               'IN SYNC' if fr.synced else 'no sync'))
+                self.head.set('%-16s "%s"   %s' % (pi, fr.ps or '', 'IN SYNC' if fr.synced else 'no sync'))
             else:
-                self.head.set('searching: 23.4 to 187.5 bit/s, compact and RBDS')
+                self.head.set('searching')
             c, r = fr.counts, fr.recent(60.0)
             tot, rt = max(1, sum(c.values())), max(1, sum(r.values()))
             pct = lambda d, k, n: 100.0 * d[k] / n
