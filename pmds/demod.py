@@ -51,7 +51,7 @@ class Demodulator:
     CANCEL_RIDGE = 1e-4       # keeps the fit quiet when there is no program to fit
     CANCEL_FLOOR = 0.05       # a fit that explains less of the phase's power than this share is noise
 
-    def __init__(self, fs=6000, bit_rate=46.875):
+    def __init__(self, fs=6000, bit_rate=93.75):
         self.fs, self.bit_rate = float(fs), float(bit_rate)
         self.spb = int(round(self.fs / self.bit_rate))
         n = self.spb
@@ -101,7 +101,6 @@ class Demodulator:
     tp = property(lambda self: self.best().tp)
     ta = property(lambda self: self.best().ta)
     alert = property(lambda self: self.best().alert)
-    alert_tier = property(lambda self: self.best().alert_tier)
     groups = property(lambda self: self.best().groups)
     last_group_t = property(lambda self: self.best().last_group_t)
     fmt = property(lambda self: self.best().fmt)

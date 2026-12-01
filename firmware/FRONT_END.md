@@ -30,9 +30,9 @@ yet built. Treat the first build as a test of the design, and expect to adjust v
 
 | Station | I and Q at the line input | Comes out at |
 |---|---|---|
-| 1012 kHz | 1.44 V, Q 90° behind I | +12 kHz, as the decoder expects |
-| 1710 kHz (top of the band) | 1.36 V | +12 kHz |
-| 542 kHz (bottom of the band) | 1.30 V | +12 kHz |
+| 1012 kHz | 1.43 V, Q 90° behind I | +12 kHz, as the decoder expects |
+| 1710 kHz (top of the band) | 1.34 V | +12 kHz |
+| 542 kHz (bottom of the band) | 1.29 V | +12 kHz |
 | 1602 kHz with the oscillator at 530 kHz | 12 dB down | −12 kHz (the mixer's third-harmonic response) |
 | 5106 kHz shortwave with the oscillator at 1698 kHz | 49 dB down | −12 kHz, mostly removed by the filter |
 

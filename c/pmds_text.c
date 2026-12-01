@@ -130,6 +130,8 @@ uint16_t pmds_call_to_pi(const char *call)
 {
     unsigned i, n, pi;
     char c[5];
+    if (!call)
+        return 0;
     for (i = 0; i < 4 && call[i] && call[i] != '-'; i++)
         c[i] = (char)(call[i] >= 'a' && call[i] <= 'z' ? call[i] - 32 : call[i]);
     c[i] = 0;

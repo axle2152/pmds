@@ -20,8 +20,17 @@ test_c.py - the C decoder (c/) against the Python one. Needs a C compiler; no GN
                 same bit decisions at the same moments, the same groups and the same station:
                 clean, noisy, dropped samples, a 100 ppm clock, a second station taking over
   front end     I/Q at 44100 Hz with the station 12 kHz up and a tuning error: the C front end
-                finds the carrier and decodes the station
+                finds the carrier and decodes the station; a WAV whose fmt chunk is too short is
+                refused
+  ext fields    clock groups out of range ignored, RT+ "item running" and the item toggle
+                obeyed, the same as the Python decoder
+  rules         a repaired PS half or extended group held until a second copy agrees, strict
+                mode repairing nothing, reserved bits, RadioText alert level 3 and extended
+                types 4 to 15 ignored: the same as the Python decoder
   tables        the C copies of the character set and the call-letter rules match pmds.codec
+  edges         an input rate whose resampler won't fit (44120 Hz) is refused without writing
+                past the filter; a retune keeps the leak canceller as the caller set it; no
+                call letters at all give no PI
   sketch        the Teensy sketch's copy of the decoder is current
 """
 import os
@@ -84,8 +93,9 @@ def station(secs, seed, cn_db=None, **kw):
     return z
 
 
-def py_decode(z):
+def py_decode(z, strict=False):
     d = Demodulator(FS, 93.75)
+    d.set_strict(strict)
     bits, groups = [], []
     orig = d._bit
 
@@ -114,11 +124,11 @@ def c_decode(exe, tmp, path, args):
     return bits, groups, s
 
 
-def same_bits(exe, tmp, name, z):
+def same_bits(exe, tmp, name, z, strict=False):
     path = os.path.join(tmp, 'in.cf64')
     np.column_stack((z.real, z.imag)).astype(np.float64).tofile(path)
-    fr, pb, pg = py_decode(z)
-    cb, cg, s = c_decode(exe, tmp, path, ['--demod', '--bits', '--groups'])
+    fr, pb, pg = py_decode(z, strict)
+    cb, cg, s = c_decode(exe, tmp, path, ['--demod', '--bits', '--groups'] + (['--strict'] if strict else []))
     shown = (s.get('ps'), s.get('rt'), s.get('pi')) == (fr.ps, fr.rt, '%04X' % fr.pi if fr.pi is not None else None)
     check('same bits: ' + name, pb == cb and pg == cg and shown,
           '%d bits, %d groups%s' % (len(cb), len(cg), '' if shown else ', shown differs'))
@@ -127,6 +137,7 @@ def same_bits(exe, tmp, name, z):
 def test_same_bits(exe, tmp):
     same_bits(exe, tmp, 'clean', station(40, 1))
     same_bits(exe, tmp, '4 dB C/N, many repairs', station(60, 4, cn_db=4))
+    same_bits(exe, tmp, '4 dB C/N, strict: no repairs', station(60, 4, cn_db=4), strict=True)
     z = station(60, 6, cn_db=15)
     rng = np.random.default_rng(3)
     parts, i = [], 0
@@ -145,15 +156,124 @@ def test_same_bits(exe, tmp):
               np.concatenate((a[:30 * FS], b[1234:1234 + 3 * FS], a[33 * FS:50 * FS], b[50 * FS + 777:])))
 
 
+def from_groups(groups, dev_deg=8.6):
+    """A clean 6000 Hz signal carrying exactly these groups (lists of blocks), bit for bit."""
+    bits = np.concatenate([codec.blocks_to_bits(g) for g in groups])
+    tmpl = np.sin(2 * np.pi * np.arange(64) / 64)
+    return np.exp(1j * np.radians(dev_deg) * ((2.0 * bits - 1)[:, None] * tmpl[None, :]).ravel())
+
+
+def test_ext_fields(exe, tmp):
+    import datetime
+    e = Encoder(samp_rate=FS, rt_file='', **STATION)
+    e.quiet = True
+    head = [e.next_group()[1] for _ in range(40)]        # PI, PS, RadioText and RT+ from the encoder
+    pi, rt = 0x55E3, STATION['rt']
+    ps = (codec.text_to_codes('AM 1650', True) + [0x20] * 8)[:8]
+    tail = [codec.core_group(pi, 4, 0, 0, 1, s, ps) for s in (0, 1, 0)]   # so the last one decodes
+    mjd = (datetime.date(2026, 11, 13) - datetime.date(1858, 11, 17)).days
+    west = datetime.timezone(datetime.timedelta(hours=-5))
+    bad = [codec.ext_group(pi, codec.EXT_CLOCK, (mjd << 35) | (hh << 30) | (mm << 24) | (off << 18))
+           for hh, mm, off in ((24, 0, 0), (31, 63, 0), (12, 60, 0), (12, 0, 29))]
+    cases = (
+        ('clock out of range ignored, no item running',
+         [codec.ext_clock(pi, datetime.datetime(2026, 11, 13, 10, 27, tzinfo=west))] + bad +
+         [codec.ext_rtplus(pi, 1, 0, (1, 8, 52), (4, 0, 5))],
+         ('2026-11-13 15:27 UTC (local -5 h)', None, None)),
+        ('new item toggle clears the old artist',
+         [codec.ext_rtplus(pi, 0, 1, (1, 8, 52), None)],
+         (None, None, rt[8:])),
+    )
+    for name, groups, (clock, artist, title) in cases:
+        z = from_groups(head + groups + tail)
+        path = os.path.join(tmp, 'ext.cf64')
+        np.column_stack((z.real, z.imag)).astype(np.float64).tofile(path)
+        fr, _, _ = py_decode(z)
+        _, _, s = c_decode(exe, tmp, path, ['--demod'])
+        got_c = (s.get('clock') if clock else None, s.get('artist'), s.get('title'))
+        got_py = (fr.clock if clock else None, fr.artist, fr.title)
+        check('ext fields: ' + name, got_c == got_py == (clock, artist, title), '%s / %s' % (got_c, got_py))
+
+
+def test_rules(exe, tmp):
+    e = Encoder(samp_rate=FS, rt_file='', **STATION)
+    e.quiet = True
+    head = [e.next_group()[1] for _ in range(40)]
+    pi = 0x55E3
+    ps = (codec.text_to_codes('AM 1650', True) + [0x20] * 8)[:8]
+    tail = [codec.core_group(pi, 4, 0, 0, 1, 1, ps)] * 3                  # PS half 1 only
+    new = (codec.text_to_codes('XY 1650', True) + [0x20] * 8)[:8]
+    hurt = list(codec.core_group(pi, 4, 0, 0, 1, 0, new))
+    hurt[1] ^= 1 << 30                                                     # one character bit
+    fac = list(codec.ext_station(pi, 12345))
+    fac[1] ^= 1 << 40
+    core = codec.core_group(pi, 4, 0, 0, 1, 0, ps)
+    spare = [codec.make_block((core[0] >> 11) | 0x3FF, codec.OFFSET['core1']),
+             codec.make_block((core[1] >> 11) | 0xF, codec.OFFSET['core2'])]
+    rt0 = codec.rt_segments(codec.text_to_codes(STATION['rt']))[0]
+    ab = e._ab
+    plain = codec.rt_group(0, ab, rt0)
+    level3 = [plain[0], codec.make_block((plain[1] >> 11) | 3, codec.OFFSET['rt2'])]
+    reserved = [spare, spare, level3, level3] + \
+        [codec.ext_group(pi, typ, (0x5A5A5A5A5A5A5 * typ) & ((1 << 52) - 1)) for typ in range(4, 16)] + \
+        [codec.core_group(pi, 31, 0, 0, 1, 0, ps, 1), level3]             # level 3 doesn't confirm an alert
+    cases = (('one repaired copy held', [hurt, fac], False, ('AM 1650 ', '73977', '0')),
+             ('a second copy agrees: shown', [hurt, fac, hurt, fac], False, ('XY 1650 ', '12345', '0')),
+             ('strict: never repaired', [hurt, fac, hurt, fac], True, ('AM 1650 ', '73977', '0')),
+             ('reserved bits and types ignored', reserved, False, ('AM 1650 ', '73977', '0')))
+    for name, groups, strict, want in cases:
+        z = from_groups(head + groups + tail)
+        path = os.path.join(tmp, 'rules.cf64')
+        np.column_stack((z.real, z.imag)).astype(np.float64).tofile(path)
+        fr, _, _ = py_decode(z, strict)
+        _, _, s = c_decode(exe, tmp, path, ['--demod'] + (['--strict'] if strict else []))
+        got_c = (s.get('ps'), s.get('facility'), s.get('alert'))
+        got_py = (fr.ps, str(fr.facility_id), str(fr.alert))
+        same_rest = s.get('rt') == fr.rt == STATION['rt']
+        check('rules: ' + name, got_c == got_py == want and same_rest, '%s / %s' % (got_c, got_py))
+
+
+def test_edges(cc, tmp):
+    prog = os.path.join(tmp, 'edges.c')
+    open(prog, 'w').write(r'''#include <stdio.h>
+#include <string.h>
+#include "pmds.h"
+static struct { pmds_front f; unsigned char guard[65536]; } t;
+int main(void) { int i, intact = 1, r441, r4412;
+  memset(t.guard, 0xA5, sizeof t.guard);
+  r4412 = pmds_front_init(&t.f, 44120, 12000.0);       /* 56 taps x 150 phases: too many */
+  for (i = 0; i < (int)sizeof t.guard; i++) intact &= t.guard[i] == 0xA5;
+  r441 = pmds_front_init(&t.f, 44100, 12000.0);
+  t.f.dm.cancel = 0;
+  pmds_front_retune(&t.f, 12000.0);
+  printf("%d %d %d %d %u\n", r4412, intact, r441, t.f.dm.cancel, (unsigned)pmds_call_to_pi(NULL));
+  return 0; }''')
+    exe = os.path.join(tmp, 'edges')
+    subprocess.run([cc, '-std=c99', '-Wall', '-Wextra', '-pedantic', '-Werror', '-I', C, '-o', exe, prog] +
+                   [os.path.join(C, s) for s in SRC] + ['-lm'], check=True)
+    r4412, intact, r441, cancel, nul = subprocess.run([exe], capture_output=True, text=True, check=True).stdout.split()
+    check('edges: 44120 Hz refused, nothing overwritten', (r4412, intact) == ('-1', '1'), '%s %s' % (r4412, intact))
+    check('edges: 44100 Hz taken', r441 == '0', r441)
+    check('edges: retune keeps the canceller off', cancel == '0', cancel)
+    check('edges: no call letters, no PI', nul == '0', nul)
+
+
 def test_front_end(exe, tmp):
     for name, args in (('44100 Hz, strong', dict()), ('44100 Hz, 37 Hz off, 12 dB C/N', dict(offset_hz=37, cn_db=12)),
                        ('44100 Hz, 420 Hz off, 8 dB C/N', dict(offset_hz=-420, cn_db=8))):
-        path = os.path.join(tmp, 'in.wav')
+        path = os.path.join(tmp, 'IN.WAV' if 'strong' in name else 'in.wav')   # make_test_iq names them PMDS01.WAV
         make_test_iq.write_wav(path, make_test_iq.make(60, seed=5, **dict(STATION, **args)))
         _, _, s = c_decode(exe, tmp, path, ['--if', '12000'])
         groups = int(s['groups'])
         ok = s.get('ps') == 'AM 1650 ' and s.get('rt') == STATION['rt'] and groups >= 55
         check('front end: ' + name, ok, '%d of 60 groups, carrier at %s' % (groups, s.get('if_hz', '').split()[0]))
+    good = open(path, 'rb').read()                      # the same file, its fmt chunk claiming 8 bytes
+    i = good.index(b'fmt ')
+    bad = os.path.join(tmp, 'BADFMT.WAV')
+    open(bad, 'wb').write(good[:i + 4] + (8).to_bytes(4, 'little') + good[i + 8:])
+    r = subprocess.run([exe, '--if', '12000', bad], capture_output=True, text=True)
+    check('front end: a fmt chunk too short is refused', r.returncode == 1 and 'not a WAV' in r.stderr,
+          r.stderr.strip())
 
 
 def test_tables(cc, tmp):
@@ -195,7 +315,10 @@ def main():
     try:
         exe = build(cc, tmp)
         test_tables(cc, tmp)
+        test_edges(cc, tmp)
         test_same_bits(exe, tmp)
+        test_ext_fields(exe, tmp)
+        test_rules(exe, tmp)
         test_front_end(exe, tmp)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

@@ -128,6 +128,17 @@ static void summary(pmds_demod *d, double secs)
         text_line("title", s->title, s->title_len);
 }
 
+/* the file's extension is this one, in either case (make_test_iq.py writes PMDS01.WAV) */
+static int ext_is(const char *ext, const char *want)
+{
+    if (!ext)
+        return 0;
+    for (; *ext && *want; ext++, want++)
+        if ((*ext >= 'A' && *ext <= 'Z' ? *ext + 32 : *ext) != *want)
+            return 0;
+    return !*ext && !*want;
+}
+
 static uint32_t le32(const unsigned char *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 static uint16_t le16(const unsigned char *p) { return (uint16_t)(p[0] | p[1] << 8); }
 
@@ -165,8 +176,8 @@ int main(int argc, char **argv)
         return 1;
     }
     ext = strrchr(path, '.');
-    if (ext && !strcmp(ext, ".cf64")) fmt = 1;
-    if (ext && !strcmp(ext, ".wav")) fmt = 2;
+    if (ext_is(ext, ".cf64")) fmt = 1;
+    if (ext_is(ext, ".wav")) fmt = 2;
     if (fmt == 2) {                                      /* RIFF: find fmt and data */
         unsigned char ck[8], fmtb[16];
         int found = 0;
@@ -177,7 +188,10 @@ int main(int argc, char **argv)
         while (fread(ck, 1, 8, fp) == 8) {
             uint32_t len = le32(ck + 4);
             if (!memcmp(ck, "fmt ", 4)) {
-                if (fread(fmtb, 1, 16, fp) != 16) return 1;
+                if (len < 16 || fread(fmtb, 1, 16, fp) != 16) {   /* a fmt chunk is at least 16 bytes */
+                    fprintf(stderr, "%s: not a WAV file\n", path);
+                    return 1;
+                }
                 chans = le16(fmtb + 2);
                 rate = (long)le32(fmtb + 4);
                 bits = le16(fmtb + 14);

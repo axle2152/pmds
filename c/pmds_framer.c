@@ -30,6 +30,7 @@
 #define ALERT_WINDOW 5
 #define GROUP_BITS 94
 #define END_CODE  0x0D
+#define CLOCK_MAX_OFFSET 28        /* a clock group's local offset beyond this many half hours is ignored */
 
 #define M(k)       (1u << (k))
 #define BLOCK1     (M(PMDS_CORE1) | M(PMDS_RT1) | M(PMDS_EXT1))
@@ -109,6 +110,7 @@ static void clear_station(pmds_framer *f)
     f->has_ab = 0;
     f->rt_wait_n = 0;
     memset(f->ext_cand_ok, 0, sizeof f->ext_cand_ok);
+    f->rtp_toggle = -1;
     f->alert_cand = 0;
     f->alert_cand_core = 0;
     f->alert_cand_t = -1e9;
@@ -422,21 +424,33 @@ static void ext_(pmds_framer *f, uint16_t pi, int typ, uint64_t v, int fixed)
             s->af[i] = (uint16_t)((v >> (40 - 9 * i)) & 0x1FFu);
         s->af_count = cnt;
     } else if (typ == 2) {
-        int off = (int)((v >> 18) & 31u);
-        s->mjd = (uint32_t)((v >> 35) & 0x1FFFFu);
-        s->hour = (int)((v >> 30) & 31u);
-        s->minute = (int)((v >> 24) & 63u);
-        s->offset_half = ((v >> 23) & 1u) ? -off : off;
-        s->has_clock = 1;
+        int off = (int)((v >> 18) & 31u), hour = (int)((v >> 30) & 31u), minute = (int)((v >> 24) & 63u);
+        if (hour <= 23 && minute <= 59 && off <= CLOCK_MAX_OFFSET) {  /* else the last good time stays */
+            s->mjd = (uint32_t)((v >> 35) & 0x1FFFFu);
+            s->hour = hour;
+            s->minute = minute;
+            s->offset_half = ((v >> 23) & 1u) ? -off : off;
+            s->has_clock = 1;
+        }
     } else if (typ == 3) {
-        s->rtplus[0][0] = (uint8_t)((v >> 44) & 63u);
-        s->rtplus[0][1] = (uint8_t)((v >> 38) & 63u);
-        s->rtplus[0][2] = (uint8_t)(((v >> 32) & 63u) + 1);
-        s->rtplus[1][0] = (uint8_t)((v >> 26) & 63u);
-        s->rtplus[1][1] = (uint8_t)((v >> 20) & 63u);
-        s->rtplus[1][2] = (uint8_t)(((v >> 15) & 31u) + 1);
-        s->has_rtplus = 1;
-        tags(f);
+        int toggle = (int)((v >> 51) & 1u);
+        if (toggle != f->rtp_toggle) {                   /* a new item: the last one's artist and title go */
+            f->rtp_toggle = toggle;
+            s->artist_len = s->title_len = 0;
+        }
+        if ((v >> 50) & 1u) {                            /* item running */
+            s->rtplus[0][0] = (uint8_t)((v >> 44) & 63u);
+            s->rtplus[0][1] = (uint8_t)((v >> 38) & 63u);
+            s->rtplus[0][2] = (uint8_t)(((v >> 32) & 63u) + 1);
+            s->rtplus[1][0] = (uint8_t)((v >> 26) & 63u);
+            s->rtplus[1][1] = (uint8_t)((v >> 20) & 63u);
+            s->rtplus[1][2] = (uint8_t)(((v >> 15) & 31u) + 1);
+            s->has_rtplus = 1;
+            tags(f);
+        } else {                                         /* no item on the air (an advert, the news) */
+            s->has_rtplus = 0;
+            s->artist_len = s->title_len = 0;
+        }
     }
     emit(f, &ev);
 }
