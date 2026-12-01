@@ -99,7 +99,8 @@ can do it, what the decoder needs, and what in a radio can spoil the phase.
 
 - Draft specification, version 0.3 (December 2026). Each release is archived on Zenodo:
   [doi.org/10.5281/zenodo.24481660](https://doi.org/10.5281/zenodo.24481660) always leads to the
-  newest; v0.2.0 is [doi.org/10.5281/zenodo.24481661](https://doi.org/10.5281/zenodo.24481661)
+  newest; v0.3.0 is [doi.org/10.5281/zenodo.24720588](https://doi.org/10.5281/zenodo.24720588) and
+  v0.2.0 is [doi.org/10.5281/zenodo.24481661](https://doi.org/10.5281/zenodo.24481661)
 - Tested on the bench: a HackRF transmitter, RTL-SDR receivers, an AM radio with a synchronous
   detector, and a medium-wave propagation simulator
 - A longer bench run decoded about 20,000 blocks with under 0.1% lost, with program processed
