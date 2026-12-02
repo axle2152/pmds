@@ -14,7 +14,10 @@ PMDS data monitor: what the decoder really sees, block by block.
 Opened from the all-mode-receiver tuner on AM, with the PMDS add-on installed (press I, or
 click the station detail line in the Advanced window).
   top line   the station on show, and whether the decoder holds block sync
-  counts     blocks since tuning and over the last minute: clean / fixed (one bit repaired) / lost
+  counts     blocks since tuning and over the last minute, exactly and as shares: clean /
+             repaired (one bit) / lost
+  times      how long since tuning, how much of it in block sync and how much not, and how
+             many times sync was found
   strip      the last 150 blocks, oldest left: green clean, amber fixed, red lost,
              blue tick = sync found, grey tick = sync lost
   strict     turns error correction off, so the counts show the raw channel
@@ -25,6 +28,7 @@ import tkinter as tk
 from collections import deque
 
 from pmds.codec import pi_to_callsign
+from pmds_addon import clock
 
 BG, FG, DIM = '#111111', '#cfeee8', '#8fbfb6'
 COL = {'clean': '#2e9e62', 'fixed': '#d9a520', 'lost': '#c03a3a', 'sync': '#4a78d0', 'nosync': '#777777',
@@ -60,7 +64,7 @@ class PmdsMonitor:
         self.cv.pack(padx=10, pady=(6, 2), anchor='w')
         row = tk.Frame(w, bg=BG)
         row.pack(fill=tk.X, padx=10)
-        for name, label in (('clean', 'clean'), ('fixed', 'fixed (1 bit)'), ('lost', 'lost'),
+        for name, label in (('clean', 'clean'), ('fixed', 'repaired (1 bit)'), ('lost', 'lost'),
                             ('sync', 'sync found'), ('nosync', 'sync lost'), ('slip', 'slip followed')):
             tk.Label(row, text='\u25a0', fg=COL[name], bg=BG, font=('Courier', 10)).pack(side=tk.LEFT)
             tk.Label(row, text=label + '   ', fg=DIM, bg=BG, font=('Courier', 8)).pack(side=tk.LEFT)
@@ -135,12 +139,17 @@ class PmdsMonitor:
                 self.head.set('searching')
             c, r = fr.counts, fr.recent(60.0)
             tot, rt = max(1, sum(c.values())), max(1, sum(r.values()))
-            pct = lambda d, k, n: 100.0 * d[k] / n
-            self.cnt.set('since tune  %5d blocks   clean %5.1f%%   fixed %5.1f%%   lost %5.1f%%\n'
-                         'last 60 s   %5d blocks   clean %5.1f%%   fixed %5.1f%%   lost %5.1f%%\n'
+            cnt = lambda d, n: '   '.join('%s %5d %5.1f%%' % (name, d[k], 100.0 * d[k] / n) for k, name in
+                                          (('clean', 'clean'), ('fixed', 'repaired'), ('lost', 'lost')))
+            on, off = fr.sync_time()
+            el = fr.elapsed()
+            self.cnt.set('since tune  %5d blocks   %s\n'
+                         'last 60 s   %5d blocks   %s\n'
+                         'tuned %s   in sync %s (%.1f%%)   not in sync %s   sync found %d time%s\n'
                          'groups %d (%.2f/s)   data %4.1f deg   SNR %4.1f dB   C/N in-band %s   slips %d   strict %s'
-                         % (sum(c.values()), pct(c, 'clean', tot), pct(c, 'fixed', tot), pct(c, 'lost', tot),
-                            sum(r.values()), pct(r, 'clean', rt), pct(r, 'fixed', rt), pct(r, 'lost', rt),
+                         % (sum(c.values()), cnt(c, tot), sum(r.values()), cnt(r, rt),
+                            clock(el), clock(on), 100.0 * on / el if el > 0 else 0.0, clock(off),
+                            fr.syncs, '' if fr.syncs == 1 else 's',
                             fr.groups, fr.rate(), fr.dev_deg(), fr.snr_db(),
                             '--' if fr.cn_db() is None else '%.1f dB' % fr.cn_db(), fr.slips_found,
                             'ON' if self.strict.get() else 'off'))

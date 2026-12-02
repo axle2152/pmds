@@ -33,6 +33,9 @@ PMDS self-test, no GNU Radio needed:  python tests/test_pmds.py   (or pytest)
                A/B flag changing with each; an alert nobody confirms times out after 20 s
   repairs      a repaired PS half or extended group shows only once a second copy agrees;
                strict mode repairs nothing
+  counts       the exact counts of clean, repaired and lost blocks since tuning, the time
+               since tuning and how it splits between in sync and not (which add up to it),
+               and how often sync was found; all of it starts over on a retune
   reserved     reserved bits, RadioText alert level 3 and extended types 4 to 15 are ignored
   text         an A/B change clears the RadioText, which then fills in segment order up to the
                first gap; accents kept where G0 has the letter, dropped or spaced where not
@@ -483,6 +486,29 @@ def test_repairs():
             assert fr.counts['fixed'] == 4, fr.counts
 
 
+def test_counts():
+    fs = 6000
+    e = Encoder(samp_rate=fs, deviation=8.6, call='WAMD', ps='AM 1650', rt='Count test', rt_file='')
+    e.quiet = True
+    d = Demodulator(fs, 93.75)
+    fr = d.compact
+    for _ in range(30):                                  # 30 s of the station
+        d.process(e.modulate(np.ones(fs, np.complex64)))
+    on, off = fr.sync_time()
+    assert fr.synced and fr.syncs == 1 and 27.0 < on < 30.0, (fr.synced, fr.syncs, on, off)
+    assert fr.counts['clean'] > 50 and fr.counts['fixed'] == 0 and fr.counts['lost'] == 0, fr.counts
+    for _ in range(15):                                  # then 15 s of carrier, no data
+        d.process(np.ones(fs, np.complex64))
+    on2, off2 = fr.sync_time()
+    assert not fr.synced and fr.syncs == 1, (fr.synced, fr.syncs)
+    assert abs(fr.elapsed() - 45.0) < 0.1 and abs(on2 + off2 - fr.elapsed()) < 1e-9, (fr.elapsed(), on2, off2)
+    assert on < on2 < on + 6.0 and 0 < fr.counts['lost'] < 15, (on, on2, fr.counts)   # sync held a few blocks
+    d.reset()                                            # a retune: everything starts over
+    d.process(np.ones(fs, np.complex64))
+    assert fr.elapsed() < 1.1 and fr.sync_time()[0] == 0.0 and fr.syncs == 0, (fr.elapsed(), fr.sync_time())
+    assert fr.counts == {'clean': 0, 'fixed': 0, 'lost': 0}, fr.counts
+
+
 def test_reserved():
     pi = 0x55E3
     a = _station('WAMD', 'AM 1650', 'Elvis Presley - Suspicious Minds', facility_id=73977, af='95.5')
@@ -547,6 +573,6 @@ if __name__ == '__main__':
     for t in (test_check_code, test_vectors, test_loopback, test_slips, test_clock_offset, test_alert_in_rt,
               test_alert_needs_two, test_one_station, test_sample_rate, test_clock_zone, test_ext_fields,
               test_ps_spaces, test_alert_escalation, test_alert_pages, test_alert_timeout, test_repairs,
-              test_reserved, test_text, test_one_rate, test_sketch_copy):
+              test_counts, test_reserved, test_text, test_one_rate, test_sketch_copy):
         t()
         print('ok  ', t.__name__)

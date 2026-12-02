@@ -69,7 +69,10 @@ class Framer:
         self.slips, self.slips_found = {}, 0     # clean blocks seen off the boundaries; slips followed
         self.results = deque(maxlen=50)          # recent blocks in sync: 0 clean, 1 fixed, 2 lost
         self.block_log = deque(maxlen=600)       # (time, 'clean' | 'fixed' | 'lost' | 'sync' | 'nosync')
-        self.counts = {'clean': 0, 'fixed': 0, 'lost': 0}
+        self.counts = {'clean': 0, 'fixed': 0, 'lost': 0}   # since the reset (tuning), exactly
+        self.t_reset = self._state_t = self.now()           # since tuning: the time in each state,
+        self.time_in = {True: 0.0, False: 0.0}              # in sync (True) and not, and how many
+        self.syncs = 0                                      # times sync was found
         self.group_t = deque(maxlen=64)
         self.groups, self.last_group_t = 0, -1.0
         self.pi, self._pi_cand, self._pi_held = None, None, None
@@ -136,9 +139,23 @@ class Framer:
 
     def _sync(self, on):
         if on != self.synced:
-            self.block_log.append((self.now(), 'sync' if on else 'nosync'))
+            now = self.now()
+            self.block_log.append((now, 'sync' if on else 'nosync'))
             self._rt_wait, self._ours = [], False  # what comes next may be another station
+            self.time_in[self.synced] += now - self._state_t
+            self._state_t = now
+            self.syncs += on
         self.synced = on
+
+    def elapsed(self):
+        """Seconds of signal since the reset (tuning)."""
+        return max(0.0, self.now() - self.t_reset)
+
+    def sync_time(self):
+        """(seconds in sync, seconds not) since the reset, the present spell included."""
+        t = dict(self.time_in)
+        t[self.synced] += max(0.0, self.now() - self._state_t)
+        return t[True], t[False]
 
     def _log(self, kind, fields):
         if self.dec.log:

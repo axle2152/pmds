@@ -185,8 +185,10 @@ tuner. Installing this folder (above) also installs the PMDS add-on for it, and 
 it by itself: on AM it shows the station's call letters, name, RadioText and program type the
 way it shows RDS on FM, blinks ALERT or TEST over the name during an alert, and has a PMDS
 lamp and meters in its Advanced window. Press I (or click the station detail line in the
-Advanced window) for the PMDS data monitor. Without this folder installed, the tuner is a
-plain AM radio.
+Advanced window) for the PMDS data monitor: every block and group as it's decoded, how many
+blocks came through clean, were repaired or were lost since you tuned in, and how long the
+decoder has been in sync and out of it. Without this folder installed, the tuner is a plain AM
+radio.
 
 After a `git pull` that changes `pyproject.toml`, run the install command once more so the
 tuner keeps finding the add-on.

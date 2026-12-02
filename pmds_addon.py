@@ -72,6 +72,12 @@ def data_path(tb, src, ch_rate):
     return pll, lp, dec
 
 
+def clock(secs):
+    """Seconds as m:ss, or h:mm:ss from an hour (the readout and the data monitor)."""
+    s = int(secs)
+    return '%d:%02d:%02d' % (s // 3600, s // 60 % 60, s % 60) if s >= 3600 else '%d:%02d' % (s // 60, s % 60)
+
+
 # ---------------------------------------------------------------------------
 # The add-on (the interface is all-mode-receiver's docs/ADDONS.md)
 # ---------------------------------------------------------------------------
@@ -121,16 +127,20 @@ class Addon:
     def readout(self):
         best = self.pmds_best()
         if best.last_group_t < 0 and not best.synced:
-            return 'PMDS: searching'
+            return f'PMDS: searching   tuned {clock(best.elapsed())}'
         cn = best.cn_db()
         song = ' / '.join(x for x in (best.artist, best.title) if x)
         extra = '   '.join(x for x in (
             f"facility {best.facility_id}" if best.facility_id else '',
             f"RT+ {song}" if song else '') if x)
+        c, (on, off), el = best.counts, best.sync_time(), best.elapsed()
         return (f"PMDS {'synced' if best.synced else 'lost'}   "
                 f"data {best.dev_deg():4.1f} deg  SNR {best.snr_db():4.1f} dB  "
-                f"C/N {'--' if cn is None else f'{cn:.1f} dB'} in-band   {best.fixed():3.0f}% fixed"
-                + (f"   {extra}" if extra else ''))
+                f"C/N {'--' if cn is None else f'{cn:.1f} dB'} in-band   {best.fixed():3.0f}% repaired"
+                + (f"   {extra}" if extra else '')
+                + f"\nPMDS since tune {clock(el)}: in sync {clock(on)} ({100.0 * on / el if el > 0 else 0.0:.1f}%), "
+                f"not {clock(off)}, sync found {best.syncs}x   blocks {c['clean']} clean, "
+                f"{c['fixed']} repaired, {c['lost']} lost")
 
     def meter(self):
         best = self.pmds_best()

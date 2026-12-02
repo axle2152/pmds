@@ -62,6 +62,7 @@ class Demodulator:
         self._tmpl = np.sin(2 * np.pi * np.arange(n) / n) / (n / 2.0)   # a clean bit reads +/- its peak phase
         self._reset_req = False
         self.log = None                           # optional log(framer, kind, fields) per group
+        self._n, self._t = 0, None                # the clock, which the framer reads as it starts
         self.compact = CompactFramer(self)
         self.framers = (self.compact,)
         self._clear()
