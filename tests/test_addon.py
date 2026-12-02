@@ -150,6 +150,13 @@ def run(secs, alert=0):
           f"stereo at {stereo_last - t0:.1f} s" + (f" (PMDS synced at {synced_at - t0:.1f} s)" if synced_at else ''))
     check("the add-on's line and meter for the window",
           a.readout().startswith('PMDS synced') and a.meter()[0] == 'PMDS data', a.readout()[:60])
+    fr = a.obj.pmds_best()                           # the add-on itself, inside the tuner's wrapper
+    on, off = fr.sync_time()
+    c = fr.counts
+    check('its second line: exact counts and times since tuning',
+          f"{c['clean']} clean, {c['fixed']} repaired, {c['lost']} lost" in a.readout()
+          and abs(on + off - fr.elapsed()) < 1e-6 and fr.syncs >= 1 and on > 0,
+          a.readout().split('\n')[-1][:90])
 
 
 def main():
