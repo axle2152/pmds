@@ -78,6 +78,15 @@ def clock(secs):
     return '%d:%02d:%02d' % (s // 3600, s // 60 % 60, s % 60) if s >= 3600 else '%d:%02d' % (s // 60, s % 60)
 
 
+def confirmed(fr):
+    """In sync, and past the block that confirms it. The framer takes sync on two good blocks in
+    a row, which noise (or a C-QUAM station's L-R) passes now and then, and drops it again when
+    the next block fails; it empties its block results on taking sync and fills them from that
+    next block on. So nothing lights for a sync that never held. A slip, moved to while in sync,
+    keeps its results and stays confirmed."""
+    return bool(fr.synced and fr.results)
+
+
 # ---------------------------------------------------------------------------
 # The add-on (the interface is all-mode-receiver's docs/ADDONS.md)
 # ---------------------------------------------------------------------------
@@ -106,14 +115,17 @@ class Addon:
 
     def update(self, now):
         best = self.pmds_best()
-        if best.last_group_t < 0 and not best.synced:
-            return None                                  # nothing heard yet
+        if not best.syncs:
+            return None                                  # never in sync since tuning: nothing to say
+        # Once sync has been found, always say whether it holds: the tuner keeps the last report
+        # when update() returns None, so a sync found on noise and lost before a group came
+        # through (no data yet, as before tuning) left the RDS legend lit until the next retune.
         # No 'mono' report: the tuner decides stereo by its own pilot test (a steady tone at
         # exactly 25 Hz, standing well clear of its surroundings), which PMDS data doesn't pass,
         # and a pilot it hears always wins. That way a false PMDS sync on a real C-QUAM station,
         # whose L-R sits on the same phase (bass panned to one side puts plenty in PMDS's band),
         # can't cost the station its stereo.
-        out = dict(synced=best.synced, rate=best.rate(), bler=best.bler(), fixed=best.fixed(),
+        out = dict(synced=confirmed(best), rate=best.rate(), bler=best.bler(), fixed=best.fixed(),
                    dev_deg=best.dev_deg(), snr_db=best.snr_db(), cn_db=best.cn_db())
         if best.pi is not None:
             if best.pi != self._pi:

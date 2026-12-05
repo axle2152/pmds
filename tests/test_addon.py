@@ -14,6 +14,11 @@ way the tuner attaches it. Then the station data the tuner shows must be right: 
 name, RadioText, the alert, and the receiver must never mistake the data for a C-QUAM stereo
 pilot, before or after PMDS syncs. Runs with and without an alert, faster than real time.
 
+And the RDS legend (rds_synced), through the tuner's own add-on code with bits fed straight to
+the framer: off before anything is heard; off for a sync taken on two good blocks and dropped on
+the next (noise passes that now and then: before, the tuner kept the add-on's first report and
+the legend stayed lit until a retune); lit once a sync holds; off again when it's lost.
+
 Needs GNU Radio and a copy of all-mode-receiver: --radio, or the ALL_MODE_RECEIVER
 environment variable, or a folder named all-mode-receiver beside this repository. Without
 either, it says so and stops.
@@ -159,6 +164,77 @@ def run(secs, alert=0):
           a.readout().split('\n')[-1][:90])
 
 
+def lamp():
+    """The RDS legend through the tuner's own add-on code (radio.addons.Attached and the
+    receiver's _update_addons), the add-on's framer fed bits directly."""
+    import types
+    import radio.addons
+    from radio.receiver import Receiver
+    import pmds_addon
+    from pmds import Encoder, codec
+    from pmds.framer import CompactFramer
+
+    class Bits:                                       # what the add-on asks its decoder for
+        bit_rate, log = 93.75, None
+
+        def __init__(self):
+            self.n, self.fr = 0, None
+
+        def now(self):
+            return self.n / self.bit_rate
+
+        def best(self):
+            return self.fr
+
+        def dev_deg(self):
+            return 8.6
+
+        def snr_db(self):
+            return 30.0
+
+        def cn_db(self):
+            return 40.0
+
+        def feed(self, bits):
+            for b in bits:
+                self.n += 1
+                self.fr.push(int(b))
+
+    dec = Bits()
+    dec.fr = CompactFramer(dec)
+    obj = pmds_addon.Addon.__new__(pmds_addon.Addon)  # the add-on without its GNU Radio data path
+    obj.decoder, obj._pi, obj._call = dec, None, None
+    rx = types.SimpleNamespace(addons=[radio.addons.Attached('pmds', obj)], station={},
+                               has=lambda feature: False, **radio.addons.STATION_DEFAULTS)
+
+    def legend():
+        Receiver._update_addons(rx, dec.now())
+        return rx.rds_synced if rx.addons[0].alive else None   # None: the add-on stopped
+    e = Encoder(samp_rate=6000, call='WAMD', ps='AM 1650', rt='Hello, AM radio', rt_file='')
+    e.quiet = True
+
+    def group():
+        _, blocks, nbits = e.next_group()
+        return codec.blocks_to_bits(blocks, nbits)
+    print('\nThe RDS legend')
+    rng = np.random.default_rng(5)
+    dec.feed(rng.integers(0, 2, 300))
+    check('nothing heard: off', (legend(), dec.fr.syncs) == (False, 0), f"syncs {dec.fr.syncs}")
+    dec.feed(group())                                 # two good blocks: sync taken, not yet held
+    held = dec.fr.synced
+    check('two good blocks (sync taken, not yet held): off', held and legend() is False, f"framer synced {held}")
+    bad = group()[:CompactFramer.N].copy()            # the next block damaged: sync dropped
+    bad[[3, 17, 30]] ^= 1
+    dec.feed(bad)
+    check('the next block bad (sync dropped, no data ever): off',
+          not dec.fr.synced and dec.fr.syncs == 1 and dec.fr.last_group_t < 0 and legend() is False,
+          f"framer synced {dec.fr.synced}, syncs {dec.fr.syncs}")
+    dec.feed(np.concatenate([group() for _ in range(12)]))
+    check('a sync that holds: lit', legend() is True and rx.rds_call == 'WAMD', f"{rx.rds_synced}, {rx.rds_call}")
+    dec.feed(rng.integers(0, 2, 47 * 12))
+    check('lost again: off', not dec.fr.synced and legend() is False, f"framer synced {dec.fr.synced}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument('--radio', default=os.environ.get('ALL_MODE_RECEIVER',
@@ -174,6 +250,7 @@ def main():
         return 0
     sys.path.insert(0, os.path.abspath(a.radio))
     print('GNU Radio', gr.version(), '| all-mode-receiver at', os.path.abspath(a.radio))
+    lamp()
     run(30)
     run(30, alert=2)
     print('\nAll passed.' if not failed else f'\n{failed} failed.')
