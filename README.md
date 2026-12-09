@@ -112,7 +112,7 @@ can do it, what the decoder needs, and what in a radio can spoil the phase.
 - One setting only: 94 bits a second (93.75 exactly), one nudge per bit. Faster, slower and
   two-stream (QPSK) versions were tried and none did better on a real radio; they are kept on
   the `experimental-qpsk` branch for comparison
-- Prior-art and patent search done in November 2026; attorney review still to come
+- Prior-art and patent search done in November 2026; review still to come
 
 ## What's in this folder
 
