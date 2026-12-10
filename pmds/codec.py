@@ -31,7 +31,8 @@ Compact blocks and groups
          b2 [0x007]: 36 payload bits          (52 payload bits per group)
            0 station ID  facility ID 24 | ECC 8 (0xA0 = USA)
            1 AF list     count 3 | up to 5 entries of 9 bits: band 1 (0 FM, 1 AM) | code 8
-                         FM code = RDS AF code ((MHz - 87.5) x 10); AM code = (kHz - 530) / 10 + 1
+                         FM code = RDS AF code ((MHz - 87.5) x 10); AM code = the RDS MF code
+                         for 10 kHz spacing ((kHz - 370) / 10: 540 kHz = 17, 1700 kHz = 133)
            2 clock       MJD 17 | hour 5 | minute 6 (UTC) | offset sign 1 | half-hours 5 (RDS 4A layout)
            3 RT+         toggle 1 | running 1 | tag1 type 6, start 6, length-1 6 | tag2 type 6, start 6,
                          length-1 5 (the RT+ tag layout; 1 = title, 4 = artist)
@@ -248,14 +249,14 @@ def af_code(freq):
     f = float(freq)
     if 87.6 <= f <= 107.9:
         return (0 << 8) | int(round((f - 87.5) * 10))
-    if 530 <= f <= 1710:
-        return (1 << 8) | (int(round((f - 530) / 10.0)) + 1)
+    if 540 <= f <= 1700:                       # the RDS MF code table for ITU region 2
+        return (1 << 8) | int(round((f - 370) / 10.0))
     return None
 
 
 def af_freq(entry):
     band, code = entry >> 8, entry & 0xFF
-    return ('%.1f MHz' % (87.5 + code / 10.0)) if band == 0 else ('%d kHz' % (530 + 10 * (code - 1)))
+    return ('%.1f MHz' % (87.5 + code / 10.0)) if band == 0 else ('%d kHz' % (370 + 10 * code))
 
 
 def ext_af(pi, entries):

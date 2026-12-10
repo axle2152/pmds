@@ -72,7 +72,7 @@ def _vectors():
         ('RT seg 0, emergency', codec.rt_group(0, 0, rt[0], 2), ('02432B6360CA', '379610209297')),
         ('station ID', codec.ext_station(pi, 73977), ('2AF1800902EB', '7CD000000160')),
         ('AF list', codec.ext_af(pi, [codec.af_code(95.5), codec.af_code(750)]),
-         ('2AF18A2842EC', '5C00000006C9')),
+         ('2AF18A284A23', '1800000007DC')),
         ('clock', codec.ext_clock(pi, datetime.datetime(2026, 11, 13, 15, 27, tzinfo=datetime.timezone.utc)),
          ('2AF193BEB104', '5ED800000714')),
         ('RT+', codec.ext_rtplus(pi, 1, 1, (1, 8, 17), (4, 0, 5)), ('2AF19E0909B4', '0080100007A1')),

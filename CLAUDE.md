@@ -142,6 +142,12 @@ archive.softwareheritage.org takes a fresh one; its API shows each visit).
   an alert two groups in a row, one of them a core group (spec sections 8 and 9).
   `pmds_channel_test.py --co` puts a second station on the channel. The ISRC field was
   dropped in November 2026.
+- Field meanings come from RBDS wherever it has one; don't reinvent them. AM entries in the AF
+  list use the RDS MF code for 10 kHz spacing, (kHz - 370) / 10 (IEC 62106-2 Table 13, NRSC-4-B
+  Table 12b; PMDS's own code before December 2026). A station's PI is the one its FM translator
+  carries (call letters, or the NRSC-assigned translator PI when an unrelated FM shares the call
+  letters, NRSC-G300-C 5.1.1); a PI belongs to a band. The 1998 RBDS standard (NRSC-4) reserved
+  a section for AM data, dropped in 2011 because no system came forward (spec section 2).
 - Authentication (signed data): left out for now (November 2026): who would hold the root key,
   how stolen keys are cancelled, and who pays were all open. Room is kept (receivers ignore
   reserved bits and extended types 4 to 15); spec section 12 has the notes for a later version.

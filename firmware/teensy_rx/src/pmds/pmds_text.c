@@ -157,7 +157,7 @@ int pmds_af_text(uint16_t entry, char *out, int outsize)
     int code = entry & 0xFF;
     if ((entry >> 8) == 0)
         return snprintf(out, (size_t)outsize, "%.1f MHz", 87.5 + code / 10.0);
-    return snprintf(out, (size_t)outsize, "%d kHz", 530 + 10 * (code - 1));
+    return snprintf(out, (size_t)outsize, "%d kHz", 370 + 10 * code);   /* RDS MF code, 10 kHz */
 }
 
 void pmds_mjd_to_date(uint32_t mjd, int *year, int *month, int *day)

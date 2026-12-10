@@ -27,7 +27,8 @@ test_c.py - the C decoder (c/) against the Python one. Needs a C compiler; no GN
   rules         a repaired PS half or extended group held until a second copy agrees, strict
                 mode repairing nothing, reserved bits, RadioText alert level 3 and extended
                 types 4 to 15 ignored: the same as the Python decoder
-  tables        the C copies of the character set and the call-letter rules match pmds.codec
+  tables        the C copies of the character set, the call-letter rules and the AF codes match
+                pmds.codec
   edges         an input rate whose resampler won't fit (44120 Hz) is refused without writing
                 past the filter; a retune keeps the leak canceller as the caller set it; no
                 call letters at all give no PI
@@ -283,11 +284,12 @@ def test_tables(cc, tmp):
 int main(void) { char c[5]; int i; const char *calls[] = {"WAMD","KAAA","KACR","KEOE","WEHS","WSB","KZZZ","KDKA",0};
   for (i = 0x20; i < 0x100; i++) printf("%02X %s\\n", i, pmds_g0_utf8((uint8_t)i));
   for (i = 0; calls[i]; i++) { unsigned pi = pmds_call_to_pi(calls[i]); printf("C %s %04X %s\\n", calls[i], pi, pmds_pi_to_call((uint16_t)pi, c) ? c : "-"); }
+  for (i = 0; i < 0x200; i++) { char t[24]; pmds_af_text((uint16_t)i, t, sizeof t); printf("A %03X %s\\n", i, t); }
   return 0; }''')
     exe = os.path.join(tmp, 'tables')
     subprocess.run([cc, '-std=c99', '-I', C, '-o', exe, prog, os.path.join(C, 'pmds_text.c')], check=True)
     out = subprocess.run([exe], capture_output=True, check=True).stdout.decode('utf-8').splitlines()
-    g0_ok = all(line[3:] == (codec.G0[int(line[:2], 16)] or '') for line in out if not line.startswith('C '))
+    g0_ok = all(line[3:] == (codec.G0[int(line[:2], 16)] or '') for line in out if line[:2] not in ('C ', 'A '))
     check('tables: G0 character set', g0_ok)
     calls_ok = True
     for line in out:
@@ -295,6 +297,13 @@ int main(void) { char c[5]; int i; const char *calls[] = {"WAMD","KAAA","KACR","
             _, call, pi, back = line.split()
             calls_ok &= int(pi, 16) == codec.callsign_to_pi(call) and back == call
     check('tables: call letters to PI and back', calls_ok)
+    af_ok, n = True, 0                                  # every band and code, FM and AM, as Python shows it
+    for line in out:
+        if line.startswith('A '):
+            _, entry, text = line.split(' ', 2)
+            af_ok &= text == codec.af_freq(int(entry, 16))
+            n += 1
+    check('tables: AF entries to frequencies (FM and the RDS MF code)', af_ok and n == 0x200)
 
 
 def test_sketch_copy():
