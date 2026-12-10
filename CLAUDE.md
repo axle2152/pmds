@@ -61,6 +61,7 @@ KK4EKN (GitHub axle2152). Experimental; draft spec, not a standard.
                                   # pmds_addon.py, the decoder or the tuner's AM receiver changes
     python pmds_channel_test.py   # needs GNU Radio; --program bass, --alert, --presets, --dev, --co
     python tests/false_displays.py   # long: false alerts and wrong stations in simulated fading
+    python tests/rds_rate.py      # quick: what 93.75 and RDS's 1187.5 bit/s put in the audio
 
 `setup.py` is a fallback for old setuptools (Ubuntu 22.04); version comes from
 `pyproject.toml`. When bumping the version, change `pyproject.toml`, `pmds/__init__.py`
@@ -132,7 +133,9 @@ archive.softwareheritage.org takes a fresh one; its API shows each visit).
   stays BPSK at 93.75 bit/s and 8.6 degrees: simple wins (November 2026). It runs compact
   framing at that rate and nothing else: the encoder and decoder refuse any other rate
   (ValueError) and the add-on runs one decoder. Faster or quieter variants are tested only on
-  an experimental branch.
+  an experimental branch. RDS's own 1187.5 bit/s was rejected on paper (spec Appendix B,
+  `tests/rds_rate.py`, December 2026): at 8.6 degrees about 33 dB more of the data reaches an
+  envelope radio's audio off centre or at night, and each bit has 11 dB less energy.
 - PMDS doesn't hold the tuner in mono: the tuner's own pilot test decides stereo, and a pilot it
   hears always wins, because PMDS falsely syncs now and then on real C-QUAM stations (their L−R
   is on the same phase; bass panned to one side fills PMDS's band).

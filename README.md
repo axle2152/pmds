@@ -126,6 +126,7 @@ can do it, what the decoder needs, and what in a radio can spoil the phase.
 | `tests/test_c.py` | The C decoder against the Python one: the same bits from the same signal (needs a C compiler) |
 | `tests/test_addon.py` | End to end in GNU Radio: a simulated PMDS station through the all-mode-receiver tuner's AM receiver |
 | `tests/false_displays.py` | A long simulation of fading at the level of bits: how often a radio would show a false alert or the wrong station, and how fast real alerts show |
+| `tests/rds_rate.py` | A quick calculation: what PMDS's data puts in a radio's audio at 93.75 bit/s, and what it would at RDS's own 1187.5 bit/s |
 | `pmds_encoder.py` | The encoder as a GNU Radio block |
 | `pmds_addon.py` | PMDS for the all-mode-receiver tuner: the decoder in GNU Radio, and what the tuner shows |
 | `pmds_monitor.py` | A window showing every block and group as it's decoded (key I in the tuner) |
