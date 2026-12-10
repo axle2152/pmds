@@ -63,6 +63,11 @@ KK4EKN (GitHub axle2152). Experimental; draft spec, not a standard.
     python tests/false_displays.py   # long: false alerts and wrong stations in simulated fading
     python tests/rds_rate.py      # quick: what 93.75 and RDS's 1187.5 bit/s put in the audio
 
+GitHub Actions (`.github/workflows/tests.yml`) runs `pip install -e .`, the self-test and the C
+test on Ubuntu 22.04 (Python 3.10), the latest Ubuntu and Windows (3.12) for every pull request
+and push to main. `CONTRIBUTING.md`, `SECURITY.md` and `.github/` (issue forms, pull request
+template) say the same rules as this file for people; keep them in step.
+
 `setup.py` is a fallback for old setuptools (Ubuntu 22.04); version comes from
 `pyproject.toml`. When bumping the version, change `pyproject.toml`, `pmds/__init__.py`
 and `CITATION.cff` (`version`, `date-released`) together, with the spec's header, its

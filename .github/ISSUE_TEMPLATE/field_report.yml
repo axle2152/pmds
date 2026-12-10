@@ -1,0 +1,47 @@
+name: Bench or on-air report
+description: What a transmitter, a receiver or a radio did with a PMDS signal
+body:
+  - type: markdown
+    attributes:
+      value: Reports from real equipment are the evidence the specification needs most. Failures are as useful as successes.
+  - type: textarea
+    id: what
+    attributes:
+      label: What you tried and what happened
+      description: What was decoded or heard, and how it compared with what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: transmit
+    attributes:
+      label: Transmitting side
+      description: Transmitter or signal source, deviation, bit rate, program audio and its processing, frequency.
+  - type: textarea
+    id: receive
+    attributes:
+      label: Receiving side
+      description: Receiver or radio (make and model), its detector if you know it (envelope, synchronous, SDR), antenna, and the decoder or tuner software.
+    validations:
+      required: true
+  - type: dropdown
+    id: path
+    attributes:
+      label: Path
+      options:
+        - Wired, through an attenuator
+        - Off air, ground wave
+        - Off air, at night (sky wave)
+        - Simulated
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: signal
+    attributes:
+      label: Signal level
+      description: C/N, the tuner's reading or the decoder's SNR, if you have it.
+  - type: textarea
+    id: recording
+    attributes:
+      label: Recording
+      description: A link, with the file format, sample rate and the frequency it was tuned to. A raw I/Q file carries none of these.
