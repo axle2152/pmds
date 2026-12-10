@@ -74,8 +74,9 @@ Releases: a GitHub release tagged `vX.Y.Z` on main is archived by Zenodo, which 
 `.zenodo.json` (title, description, creators, keywords, licence "other-open" with the three
 real licences in the description) and ignores `CITATION.cff` while that file exists; its
 CITATION.cff reader takes only one licence, and ours lists three for GitHub's citation box.
-v0.2.0 is DOI 10.5281/zenodo.24481661 and v0.3.0 (1 December 2026) is 10.5281/zenodo.24720588; the
-DOI for every version is 10.5281/zenodo.24481660 (README badge,
+v0.2.0 is DOI 10.5281/zenodo.24481661, v0.3.0 (1 December 2026) is 10.5281/zenodo.24720588 and
+v0.4.0 (10 December 2026) is 10.5281/zenodo.25073806; the DOI for every version is
+10.5281/zenodo.24481660 (README badge,
 CITATION.cff, spec header). A release Zenodo fails on is retried by deleting the release and
 its tag (Zenodo reads files at the tag) and publishing again. Software Heritage keeps the
 whole repository, every branch: first snapshot 23 November 2026,
