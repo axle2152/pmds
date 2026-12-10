@@ -31,7 +31,7 @@ each in turn as they fade, so everything shown is tied to one PI:
 """
 from collections import deque
 
-from .codec import G0, END, OFFSET, syndrome, af_freq, AF_MAX
+from .codec import G0, END, OFFSET, syndrome, af_freq, af_valid, AF_MAX
 
 
 def _bytes(v, n):
@@ -415,9 +415,13 @@ class CompactFramer(Framer):
             self.facility_id = (v >> 28) & 0xFFFFFF
             info = 'facility ID %d' % self.facility_id
         elif typ == 1:
-            cnt = min(AF_MAX, (v >> 49) & 7)
-            self.af_list = [af_freq((v >> (40 - 9 * i)) & 0x1FF) for i in range(cnt)]
-            info = 'AF ' + ', '.join(self.af_list)
+            cnt = (v >> 49) & 7
+            if cnt > AF_MAX:                        # not in this version: a damaged block, or a later one's
+                info = 'AF count %d, ignored' % cnt
+            else:                                   # an entry outside the code tables is ignored
+                entries = [(v >> (40 - 9 * i)) & 0x1FF for i in range(cnt)]
+                self.af_list = [af_freq(x) for x in entries if af_valid(x)]
+                info = 'AF ' + ', '.join(self.af_list)
         elif typ == 2:
             import datetime as _dt
             mjd, hh, mm = (v >> 35) & 0x1FFFF, (v >> 30) & 31, (v >> 24) & 63

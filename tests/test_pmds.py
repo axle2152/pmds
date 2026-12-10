@@ -72,7 +72,7 @@ def _vectors():
         ('RT seg 0, emergency', codec.rt_group(0, 0, rt[0], 2), ('02432B6360CA', '379610209297')),
         ('station ID', codec.ext_station(pi, 73977), ('2AF1800902EB', '7CD000000160')),
         ('AF list', codec.ext_af(pi, [codec.af_code(95.5), codec.af_code(750)]),
-         ('2AF18A2842EC', '5C00000006C9')),
+         ('2AF18A284A23', '1800000007DC')),
         ('clock', codec.ext_clock(pi, datetime.datetime(2026, 11, 13, 15, 27, tzinfo=datetime.timezone.utc)),
          ('2AF193BEB104', '5ED800000714')),
         ('RT+', codec.ext_rtplus(pi, 1, 1, (1, 8, 17), (4, 0, 5)), ('2AF19E0909B4', '0080100007A1')),
@@ -355,6 +355,11 @@ def test_ext_fields():
     assert (fr.artist, fr.title) == ('Elvis Presley', 'Suspicious Minds'), (fr.artist, fr.title)
     ext(codec.ext_rtplus(pi, 0, 1, (1, 16, 16), None))   # a new item, title only: the old artist goes
     assert (fr.artist, fr.title) == (None, 'Suspicious Minds'), (fr.artist, fr.title)
+
+    ext(codec.ext_af(pi, [codec.af_code(95.5), 0x100 | 5, 0x000, codec.af_code(1650), 0x100 | 134]))
+    assert fr.af_list == ['95.5 MHz', '1650 kHz'], fr.af_list   # entries outside the tables dropped
+    ext(codec.ext_group(pi, codec.EXT_AF, (6 << 49) | (codec.af_code(101.1) << 40)))
+    assert fr.af_list == ['95.5 MHz', '1650 kHz'], fr.af_list   # a count of 6: the group ignored
 
 
 def test_ps_spaces():

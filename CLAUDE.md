@@ -61,6 +61,7 @@ KK4EKN (GitHub axle2152). Experimental; draft spec, not a standard.
                                   # pmds_addon.py, the decoder or the tuner's AM receiver changes
     python pmds_channel_test.py   # needs GNU Radio; --program bass, --alert, --presets, --dev, --co
     python tests/false_displays.py   # long: false alerts and wrong stations in simulated fading
+    python tests/rds_rate.py      # quick: what 93.75 and RDS's 1187.5 bit/s put in the audio
 
 `setup.py` is a fallback for old setuptools (Ubuntu 22.04); version comes from
 `pyproject.toml`. When bumping the version, change `pyproject.toml`, `pmds/__init__.py`
@@ -132,7 +133,9 @@ archive.softwareheritage.org takes a fresh one; its API shows each visit).
   stays BPSK at 93.75 bit/s and 8.6 degrees: simple wins (November 2026). It runs compact
   framing at that rate and nothing else: the encoder and decoder refuse any other rate
   (ValueError) and the add-on runs one decoder. Faster or quieter variants are tested only on
-  an experimental branch.
+  an experimental branch. RDS's own 1187.5 bit/s was rejected on paper (spec Appendix B,
+  `tests/rds_rate.py`, December 2026): at 8.6 degrees about 33 dB more of the data reaches an
+  envelope radio's audio off centre or at night, and each bit has 11 dB less energy.
 - PMDS doesn't hold the tuner in mono: the tuner's own pilot test decides stereo, and a pilot it
   hears always wins, because PMDS falsely syncs now and then on real C-QUAM stations (their L−R
   is on the same phase; bass panned to one side fills PMDS's band).
@@ -142,17 +145,35 @@ archive.softwareheritage.org takes a fresh one; its API shows each visit).
   an alert two groups in a row, one of them a core group (spec sections 8 and 9).
   `pmds_channel_test.py --co` puts a second station on the channel. The ISRC field was
   dropped in November 2026.
+- Field meanings come from RBDS wherever it has one; don't reinvent them. AM entries in the AF
+  list use the RDS MF code for 10 kHz spacing, (kHz - 370) / 10 (IEC 62106-2 Table 13, NRSC-4-B
+  Table 12b; PMDS's own code before December 2026). A station's PI is the one its FM translator
+  carries (call letters, or the NRSC-assigned translator PI when an unrelated FM shares the call
+  letters, NRSC-G300-C 5.1.1); a PI belongs to a band. The 1998 RBDS standard (NRSC-4) reserved
+  a section for AM data, dropped in 2011 because no system came forward (spec section 2).
+- Section 9 has to be enough to build a receiver from. A decoder Gemini wrote from version 0.3
+  alone (December 2026, spec section 11) got every field right, but its signal processing
+  decoded far less: bit timing that skipped and doubled bits, a carrier average over the last
+  4 bits, a canceller fit with no constant term and an IIR low-pass on the phase. Section 9 now
+  spells each out; keep it that precise when the receiver changes. Receivers ignore an AF group
+  with a count above 5 and entries outside the code tables (Python and C alike).
 - Authentication (signed data): left out for now (November 2026): who would hold the root key,
   how stolen keys are cancelled, and who pays were all open. Room is kept (receivers ignore
-  reserved bits and extended types 4 to 15); spec section 12 has the notes for a later version
-  (sign everything shown, not only alerts; public keys only in radios; TESLA as in Galileo's
-  OSNMA, since a signature is 8 to 10 extended groups). The ATSC 3.0 signing fees are the
-  example of what to avoid. Spoofing on AM is cheap (spec section 12, December 2026): in
-  simulation a carrier with PMDS takes over at +3 to +10 dB over the station's carrier, and the
-  data's sidebands alone, locked to the station's carrier, at -40 dB (30 dB C/N) to -30 dB
-  (20 dB C/N). Document the threat; don't commit code that carries out an attack. Alert
-  handling stays as it is for now (December 2026): authentication and spoofing are items to
-  discuss with broadcast engineers (SBE) and industry bodies, not to change on our own.
+  reserved bits and extended types 4 to 15); spec section 12 has the notes for a later version.
+  Direction (December 2026): alerts signed with a public key, since a signature needs no clock
+  in the radio and so reaches pocket radios too, with replay stopped by the latest signed time
+  each radio keeps per station; BLS12-381 (8 extended groups) or Ed25519 (10, lighter to check,
+  RFC 8032 and FIPS 186-5) still open; an algorithm number in the format, since post-quantum
+  signatures (100 groups and more) are too big for every alert; TESLA as in Galileo's OSNMA only
+  later, for text, since it needs a trusted clock. Public keys only in radios. The ATSC 3.0
+  signing fees are the example of what to avoid. Spoofing on AM is cheap (spec section 12,
+  December 2026): in simulation a carrier with PMDS takes over at +3 to +10 dB over the
+  station's carrier, and the data's sidebands alone, locked to the station's carrier, at -40 dB
+  (30 dB C/N) to -30 dB (20 dB C/N). Document the threat; don't commit code that carries out an
+  attack. Until signed alerts exist, a receiver SHALL NOT break in or change the volume for an
+  alert or a traffic announcement (spec section 8, decided 10 December 2026); the add-on and the
+  C decoder only display. Authentication and spoofing remain items to discuss with broadcast
+  engineers (SBE) and industry bodies.
 - The encoder needs a sample rate that is a whole multiple of the bit rate (192 kHz in the
   flowgraph); the library refuses others, the GNU Radio block warns.
 - HD Radio hybrid stations are ruled out (tested November 2026, spec section 10 and its
