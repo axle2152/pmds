@@ -108,7 +108,8 @@ can do it, what the decoder needs, and what in a radio can spoil the phase.
 - Not yet tested on a licensed AM station, in a car, or against real night-time recordings
 - Like RDS on FM, nothing yet stops someone faking the data, alerts included, and on AM it
   takes much less power than on FM. Proving where data came from (signing it) is left for a
-  later version; the specification's section 12 explains
+  later version; the specification's section 12 explains. Until then a radio only shows an
+  alert: it doesn't switch over to the station or turn the volume up
 - One setting only: 94 bits a second (93.75 exactly), one nudge per bit. Faster, slower and
   two-stream (QPSK) versions were tried and none did better on a real radio; they are kept on
   the `experimental-qpsk` branch for comparison

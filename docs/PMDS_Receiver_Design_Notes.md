@@ -163,7 +163,11 @@ the same issue. Untested.
 PMDS fields keep their RBDS meanings: PI (with the same call-letter derivation), PS, RadioText,
 PTY, clock, RT+ (spec section 5). A radio can translate decoded PMDS groups into the RBDS group
 types its display software already handles, so it can reuse its RDS screens. Alert handling
-follows spec section 8.
+follows spec section 8: until a later version defines signed alerts, no break-in and no change
+of volume, for alerts or for traffic announcements. RDS defines switching to a station for
+traffic announcements (TP and TA), and a radio may treat an emergency PTY the same way, so a
+radio that passes PMDS groups through RDS software built for FM should check that the software
+doesn't do either for PMDS.
 
 ## 7. Open questions for radio makers
 

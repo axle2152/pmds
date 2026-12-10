@@ -144,15 +144,21 @@ archive.softwareheritage.org takes a fresh one; its API shows each visit).
   dropped in November 2026.
 - Authentication (signed data): left out for now (November 2026): who would hold the root key,
   how stolen keys are cancelled, and who pays were all open. Room is kept (receivers ignore
-  reserved bits and extended types 4 to 15); spec section 12 has the notes for a later version
-  (sign everything shown, not only alerts; public keys only in radios; TESLA as in Galileo's
-  OSNMA, since a signature is 8 to 10 extended groups). The ATSC 3.0 signing fees are the
-  example of what to avoid. Spoofing on AM is cheap (spec section 12, December 2026): in
-  simulation a carrier with PMDS takes over at +3 to +10 dB over the station's carrier, and the
-  data's sidebands alone, locked to the station's carrier, at -40 dB (30 dB C/N) to -30 dB
-  (20 dB C/N). Document the threat; don't commit code that carries out an attack. Alert
-  handling stays as it is for now (December 2026): authentication and spoofing are items to
-  discuss with broadcast engineers (SBE) and industry bodies, not to change on our own.
+  reserved bits and extended types 4 to 15); spec section 12 has the notes for a later version.
+  Direction (December 2026): alerts signed with a public key, since a signature needs no clock
+  in the radio and so reaches pocket radios too, with replay stopped by the latest signed time
+  each radio keeps per station; BLS12-381 (8 extended groups) or Ed25519 (10, lighter to check,
+  RFC 8032 and FIPS 186-5) still open; an algorithm number in the format, since post-quantum
+  signatures (100 groups and more) are too big for every alert; TESLA as in Galileo's OSNMA only
+  later, for text, since it needs a trusted clock. Public keys only in radios. The ATSC 3.0
+  signing fees are the example of what to avoid. Spoofing on AM is cheap (spec section 12,
+  December 2026): in simulation a carrier with PMDS takes over at +3 to +10 dB over the
+  station's carrier, and the data's sidebands alone, locked to the station's carrier, at -40 dB
+  (30 dB C/N) to -30 dB (20 dB C/N). Document the threat; don't commit code that carries out an
+  attack. Until signed alerts exist, a receiver SHALL NOT break in or change the volume for an
+  alert or a traffic announcement (spec section 8, decided 10 December 2026); the add-on and the
+  C decoder only display. Authentication and spoofing remain items to discuss with broadcast
+  engineers (SBE) and industry bodies.
 - The encoder needs a sample rate that is a whole multiple of the bit rate (192 kHz in the
   flowgraph); the library refuses others, the GNU Radio block warns.
 - HD Radio hybrid stations are ruled out (tested November 2026, spec section 10 and its
