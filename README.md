@@ -97,7 +97,7 @@ can do it, what the decoder needs, and what in a radio can spoil the phase.
 
 ## Status
 
-- Draft specification, version 0.3 (December 2026). Each release is archived on Zenodo:
+- Draft specification, version 0.4 (December 2026). Each release is archived on Zenodo:
   [doi.org/10.5281/zenodo.24481660](https://doi.org/10.5281/zenodo.24481660) always leads to the
   newest; v0.3.0 is [doi.org/10.5281/zenodo.24720588](https://doi.org/10.5281/zenodo.24720588) and
   v0.2.0 is [doi.org/10.5281/zenodo.24481661](https://doi.org/10.5281/zenodo.24481661)
