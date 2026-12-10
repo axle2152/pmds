@@ -356,6 +356,11 @@ def test_ext_fields():
     ext(codec.ext_rtplus(pi, 0, 1, (1, 16, 16), None))   # a new item, title only: the old artist goes
     assert (fr.artist, fr.title) == (None, 'Suspicious Minds'), (fr.artist, fr.title)
 
+    ext(codec.ext_af(pi, [codec.af_code(95.5), 0x100 | 5, 0x000, codec.af_code(1650), 0x100 | 134]))
+    assert fr.af_list == ['95.5 MHz', '1650 kHz'], fr.af_list   # entries outside the tables dropped
+    ext(codec.ext_group(pi, codec.EXT_AF, (6 << 49) | (codec.af_code(101.1) << 40)))
+    assert fr.af_list == ['95.5 MHz', '1650 kHz'], fr.af_list   # a count of 6: the group ignored
+
 
 def test_ps_spaces():
     for ps, want in (('  WAMD', '  WAMD  '), ('AM  1650', 'AM  1650'), ('WAMD\r\n', 'WAMD    '),

@@ -194,6 +194,16 @@ def test_ext_fields(exe, tmp):
         got_c = (s.get('clock') if clock else None, s.get('artist'), s.get('title'))
         got_py = (fr.clock if clock else None, fr.artist, fr.title)
         check('ext fields: ' + name, got_c == got_py == (clock, artist, title), '%s / %s' % (got_c, got_py))
+    af = [codec.ext_af(pi, [codec.af_code(95.5), 0x100 | 5, 0x000, codec.af_code(1650), 0x100 | 134]),
+          codec.ext_group(pi, codec.EXT_AF, (6 << 49) | (codec.af_code(101.1) << 40))]
+    z = from_groups(head + af + tail)
+    path = os.path.join(tmp, 'ext.cf64')
+    np.column_stack((z.real, z.imag)).astype(np.float64).tofile(path)
+    fr, _, _ = py_decode(z)
+    _, _, s = c_decode(exe, tmp, path, ['--demod'])
+    got_c, got_py = s.get('af'), ', '.join(fr.af_list)
+    check('ext fields: AF entries outside the tables and a count of 6 ignored',
+          got_c == got_py == '95.5 MHz, 1650 kHz', '%s / %s' % (got_c, got_py))
 
 
 def test_rules(exe, tmp):

@@ -417,12 +417,16 @@ static void ext_(pmds_framer *f, uint16_t pi, int typ, uint64_t v, int fixed)
         s->facility_id = (uint32_t)((v >> 28) & 0xFFFFFFu);
         s->has_facility = 1;
     } else if (typ == 1) {
-        int i, cnt = (int)((v >> 49) & 7u);
-        if (cnt > PMDS_AF_MAX)
-            cnt = PMDS_AF_MAX;
-        for (i = 0; i < cnt; i++)
-            s->af[i] = (uint16_t)((v >> (40 - 9 * i)) & 0x1FFu);
-        s->af_count = cnt;
+        int i, n = 0, cnt = (int)((v >> 49) & 7u);
+        if (cnt <= PMDS_AF_MAX) {                /* a count of 6 or 7: a damaged block or a later version's */
+            for (i = 0; i < cnt; i++) {
+                uint16_t x = (uint16_t)((v >> (40 - 9 * i)) & 0x1FFu);
+                int code = x & 0xFF;
+                if ((x >> 8) ? (code >= 17 && code <= 133) : (code >= 1 && code <= 204))
+                    s->af[n++] = x;              /* inside the code tables: FM 1 to 204, AM 17 to 133 */
+            }
+            s->af_count = n;
+        }
     } else if (typ == 2) {
         int off = (int)((v >> 18) & 31u), hour = (int)((v >> 30) & 31u), minute = (int)((v >> 24) & 63u);
         if (hour <= 23 && minute <= 59 && off <= CLOCK_MAX_OFFSET) {  /* else the last good time stays */

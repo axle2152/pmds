@@ -254,6 +254,13 @@ def af_code(freq):
     return None
 
 
+def af_valid(entry):
+    """Is a 9-bit AF entry inside the code tables? FM 1 to 204 (87.6 to 107.9 MHz), AM 17 to 133
+    (540 to 1700 kHz). Anything else is a damaged block or a later version's, and is ignored."""
+    band, code = entry >> 8, entry & 0xFF
+    return 1 <= code <= 204 if band == 0 else 17 <= code <= 133
+
+
 def af_freq(entry):
     band, code = entry >> 8, entry & 0xFF
     return ('%.1f MHz' % (87.5 + code / 10.0)) if band == 0 else ('%d kHz' % (370 + 10 * code))
