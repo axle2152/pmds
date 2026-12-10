@@ -213,6 +213,9 @@ the sky wave is with `--sky-db`), one and two sky hops at night, a disturbed nig
 sunrise or sunset flutter. The older shortwave-style presets are still there as `hf_mush`,
 `hf_night2` and so on.
 
+Every pull request, and every change to main, runs the self-test and the C decoder's test on
+Ubuntu and Windows (GitHub Actions).
+
 ## Prior art and related systems
 
 PMDS is a new format, but the idea of carrying data on an AM carrier's phase is old and
@@ -236,6 +239,13 @@ public, which is part of why PMDS can be free for anyone to use.
 Those patents have long expired, and the Licentia applications were never granted. The draft
 specification lists the prior art in section 2. PMDS borrows its fields and its call-letter
 method from RDS and RBDS.
+
+## Taking part
+
+Reports from real radios and stations, listening tests, decoders written from the
+specification alone and questions about the specification are all welcome: see
+[CONTRIBUTING.md](CONTRIBUTING.md). A security problem in the code goes through
+[SECURITY.md](SECURITY.md) instead.
 
 ## Credits
 

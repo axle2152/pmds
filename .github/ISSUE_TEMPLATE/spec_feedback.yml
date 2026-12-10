@@ -1,0 +1,23 @@
+name: Specification question or proposal
+description: Something in the draft specification that is unclear, wrong or missing
+labels: [question]
+body:
+  - type: input
+    id: section
+    attributes:
+      label: Section
+      description: Which section, item or table, for example "9, item 4" or "Appendix A".
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What is unclear, wrong or missing
+      description: Quote the text if it helps. If you were writing a decoder and had to guess, say what you guessed.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+      description: A change to what is sent needs evidence that it does better, on the simulator presets, in the false-display runs or on the bench.
