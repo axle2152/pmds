@@ -28,6 +28,8 @@ Install from this folder and run the tests:
     python tests/test_pmds.py     # every time
     python tests/test_c.py        # when the decoder or c/ changes (needs a C compiler)
     python tests/test_addon.py    # when pmds_addon.py changes (needs GNU Radio)
+    python tests/check_encoder.py --reference ref.cf32 && python tests/check_encoder.py ref.cf32
+                                  # when the encoder changes: its output against the specification
 
 On Ubuntu 22.04 install with `pip install --user --no-build-isolation -e .` instead.
 

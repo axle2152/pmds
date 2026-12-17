@@ -49,6 +49,8 @@ PMDS self-test, no GNU Radio needed:  python tests/test_pmds.py   (or pytest)
   schedule     extended slots: the clock within 20 s of each new minute, RT+ twice within 30 s
                of a change, station ID and AF list within 60 s, a core group in every 3 and the
                whole name within 6 s, for many start times and moments of change
+  encoder      the reference encoder on tests/check_encoder.py's station script: every check
+               of the specification's sections 3 to 8 passes
   sketch copy  the Teensy sketch's copy of the C decoder matches c/ (the C decoder itself is
                checked against this one by tests/test_c.py, which needs a C compiler)
 """
@@ -459,6 +461,26 @@ def test_ext_schedule():
     assert wait <= 6, wait
 
 
+def test_encoder_check():
+    # the reference encoder on tests/check_encoder.py's script, at 6000 Hz: every check passes
+    import contextlib
+    import importlib.util
+    import io
+    import tempfile
+    here = os.path.dirname(os.path.abspath(__file__))
+    spec = importlib.util.spec_from_file_location('check_encoder', os.path.join(here, 'check_encoder.py'))
+    ce = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ce)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, 'ref.cf32')
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ce.make_reference(path, 6000)
+            r = ce.check(path, 6000)
+    lines = [ln for ln in out.getvalue().splitlines() if 'FAIL' in ln or 'WARN' in ln]
+    assert r.n['FAIL'] == 0 and r.n['WARN'] == 0, lines
+
+
 def test_ps_spaces():
     for ps, want in (('  WAMD', '  WAMD  '), ('AM  1650', 'AM  1650'), ('WAMD\r\n', 'WAMD    '),
                      ('A LONGER NAME', 'A LONGER')):
@@ -676,6 +698,6 @@ if __name__ == '__main__':
               test_alert_needs_two, test_one_station, test_sample_rate, test_clock_zone, test_ext_fields,
               test_ps_spaces, test_alert_escalation, test_alert_pages, test_alert_timeout, test_repairs,
               test_counts, test_reserved, test_text, test_one_rate, test_rtplus_item_end, test_ext_schedule,
-              test_sketch_copy):
+              test_encoder_check, test_sketch_copy):
         t()
         print('ok  ', t.__name__)

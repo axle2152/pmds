@@ -62,6 +62,9 @@ KK4EKN (GitHub axle2152). Experimental; draft spec, not a standard.
     python pmds_channel_test.py   # needs GNU Radio; --program bass, --alert, --presets, --dev, --co
     python tests/false_displays.py   # long: false alerts and wrong stations in simulated fading
     python tests/rds_rate.py      # quick: what 93.75 and RDS's 1187.5 bit/s put in the audio
+    python tests/check_encoder.py --reference ref.cf32; python tests/check_encoder.py ref.cf32
+                                  # an encoder's output against sections 3 to 8 on a fixed script;
+                                  # --task prints the assignment for an independent encoder
 
 GitHub Actions (`.github/workflows/tests.yml`) runs `pip install -e .`, the self-test and the C
 test on Ubuntu 22.04 (Python 3.10), the latest Ubuntu and Windows (3.12) for every pull request
@@ -168,6 +171,9 @@ archive.softwareheritage.org takes a fresh one; its API shows each visit).
   timing must compare the phases' energies right after each bit is taken: compared at a fixed
   point in the bit period, two beating carriers flipped the timing half a bit and back and
   slipped blocks (62% against 93% with another station 3 dB down; spec section 9, item 4).
+  Encoders get the same test: `tests/check_encoder.py --task` is the assignment, and the checker
+  reads any encoder's recording of its script. The reference encoder passes it; before December
+  17 it sent RT+ late after a song change and never said an item had ended.
 - Authentication (signed data): left out for now (November 2026): who would hold the root key,
   how stolen keys are cancelled, and who pays were all open. Room is kept (receivers ignore
   reserved bits and extended types 4 to 15); spec section 12 has the notes for a later version.
