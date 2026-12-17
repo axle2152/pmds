@@ -313,10 +313,14 @@ def rtplus_tags(text, artist=None, title=None):
     if artist is None and title is None and ' - ' in text:
         artist, title = text.split(' - ', 1)
     for ct, part in ((4, artist), (1, title)):
-        if part:
-            i = text.find(part)
-            if 0 <= i < 64 and part:
-                tags.append((ct, i, min(len(part), 64 - i)))
+        if not part:
+            continue
+        part = codes_to_text(text_to_codes(part))         # as the RadioText was made: G0, spaces
+        i = text.find(part)
+        if i < 0 and len(text.upper()) == len(text) and len(part.upper()) == len(part):
+            i = text.upper().find(part.upper())            # a rotation part sent in capitals
+        if 0 <= i < 64 and part:
+            tags.append((ct, i, min(len(part), 64 - i)))
     return sorted(tags[:2], key=lambda tag: -tag[2])
 
 

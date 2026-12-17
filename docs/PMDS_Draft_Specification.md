@@ -135,23 +135,23 @@ All text SHALL use the RDS basic character set G0 of IEC 62106 (Appendix C), 8 b
 - **PS:** 8 characters, sent as two 4-character segments. It SHOULD be upper case and SHOULD stay fixed; song titles belong in RadioText, and a scrolling PS would update only every 4 seconds. Spaces are part of the name: an encoder SHOULD send them as given, so a short name can be centred, and pad a shorter name with spaces to 8.
 - **RadioText:** up to 64 characters. A text shorter than 64 SHALL end with 0x0D, the rest of that segment padded with spaces (0x20). The A/B flag SHALL change whenever the text changes, and transmission of the new text SHALL start at segment 0.
 - **Characters outside G0:** an encoder SHOULD send an accented letter G0 lacks as its plain letter, and anything else as a space.
-- **RT+:** tags SHALL point inside the RadioText currently on the air. The item toggle changes with each new item, and item running is 0 while no item is on the air. The reference encoder sends RT+ only while the RadioText names an item (artist and title), always with item running set.
+- **RT+:** tags SHALL point inside the RadioText currently on the air. The item toggle changes with each new item, and item running is 0 while no item is on the air. The reference encoder sends RT+ while the RadioText names an item (artist and title), with item running set, and once an item has been on the air, with item running 0 when it ends, so radios clear its artist and title. An item ends when nothing names it any more: while the now-playing file still names the song, a part of a RadioText rotation that doesn't show it (the station's slogan, say) sends no RT+, and radios keep the artist and title.
 
 Two positions in published copies of the G0 table are ambiguous (0x8D, and 0x9D with 0xA4); the reference code reads them as ß and the Turkish ğ / Ğ. That reading is to be confirmed against IEC 62106 itself. Appendix C gives the whole table as the reference code reads it.
 
 ## 7. Transmission schedule
 
-Core and RadioText groups alternate, and every 8th group is an extended group; at 94 bits a group lasts 1.003 s. The extended slots alternate between news (the clock when a new minute has begun, then RT+, sent twice after it changes) and a rotation (station ID, AF list and RT+ in turn), so a song change cannot hold up the station ID for long. An extended slot with nothing to send carries the next core or RadioText group instead.
+Core and RadioText groups alternate, and every 8th group is an extended group; at 94 bits a group lasts 1.003 s. The reference encoder fills each extended slot with whatever falls due soonest by the table below (the clock, RT+ after a change, the station ID and the AF list, and RT+ again now and then), so with nothing pressing they take turns. Eight groups a minute are enough for a song change every 30 s or more; a RadioText that changes faster than that, each time with a new item, leaves RT+ and the 60 s fields behind. An extended slot with nothing to send carries the next core or RadioText group instead.
 
 | Field | Requirement | Reference encoder |
 | --- | --- | --- |
 | Core group | At least 1 in every 3 groups | Every other group, not counting extended slots |
-| Whole PS (both halves) | At least every 6 s | Every 4 s |
+| Whole PS (both halves) | At least every 6 s | Each half every 4 to 5 s |
 | Whole RadioText (64 characters) | No requirement | About 18 s |
-| Station ID | At least every 60 s when a facility ID is set | Every 16 to 40 s; first after about 16 s |
-| AF list | At least every 60 s when one exists | Every 16 to 32 s |
-| Clock | Within 20 s after each minute begins, from a GPS or NTP disciplined clock | First news slot of each minute |
-| RT+ | Twice within 30 s of a change | Twice, in the next news slots |
+| Station ID | At least every 60 s when a facility ID is set | Every 24 to 48 s; first within 24 s |
+| AF list | At least every 60 s when one exists | Every 24 to 48 s; first within 32 s |
+| Clock | Within 20 s after each minute begins, from a GPS or NTP disciplined clock | Within 15 s, typically 5 s |
+| RT+ | Twice within 30 s of a change | Twice within 25 s, typically 15 s |
 
 During an alert the extended groups pause (section 8).
 
@@ -440,4 +440,5 @@ The G0 code table of IEC 62106 as the reference code reads it (`pmds/codec.py` a
 | 0.4 | Dec 10, 2026 | Version 0.4, released as v0.4.0 and archived on Zenodo (DOI 10.5281/zenodo.25073806): the changes above since v0.3.0. One thing sent on the air changed: AM entries in the AF list now use the RDS MF code, so a receiver built to 0.3 shows them 150 kHz high; everything else a 0.3 receiver decodes as before. Receivers no longer break in or change the volume for an alert (section 8) |
 | 0.4 | Dec 17, 2026 | Authentication notes (section 12): how fast US rules ask alerts to arrive, with earthquake early warning the exception, and how a signature's delay compares; a hash-chain fast path for one pre-agreed urgent alert. The bench against another signal on the same channel (sections 11 and 12) |
 | 0.4 | Dec 17, 2026 | Receiver: the reference decoders (Python and C) compare the bit-timing phases right after taking each bit, not once per bit period at a fixed point, where two carriers beating on the channel could move the timing half a bit and back and slip the blocks (section 9, item 4). Found by comparing the reference with decoders two more AI models wrote from this text. With ordinary program and another station 3 dB down, 93% of groups decode instead of 62%; section 11 and the canceller figures of section 9, item 3, measured again. Two more bench takes against another signal on the channel (sections 11 and 12). Nothing sent on the air changed |
+| 0.4 | Dec 17, 2026 | Reference encoder: each extended slot takes whatever falls due soonest, so RT+ goes out twice within 25 s of a change (it could take 39 s), the clock within 15 s of each minute and the station ID and AF list within 48 s (section 7). After an item ends, RT+ goes on with item running 0, so radios clear its artist and title, but not while a rotation part merely doesn't show a song still playing; a now-playing file's artist and title are found in the RadioText whatever characters they hold (section 6). Receivers built to 0.4 need no change |
 | 0.1 | Nov 5, 2026 | First draft |
