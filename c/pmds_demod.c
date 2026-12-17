@@ -19,11 +19,12 @@
  * remade from their buffers now and then, so rounding can't build up.
  *
  * Per sample, in order:
- *   1. the phase against a local carrier, the mean of the last 4 bits, centred on the sample
+ *   1. the phase against a local carrier, the mean of 4 bits centred on the sample
  *   2. the program's leak taken out: the phase fitted to the envelope and its slope over the
  *      last 8 bits and the fit subtracted, when it explains enough (spec section 9, item 3)
  *   3. a matched filter one bit long (one sine cycle)
- * Per bit period: the bit at the timing phase with the most matched-filter energy.
+ *   4. bit timing: the bit at the timing phase with the most matched-filter energy, the phases
+ *      compared right after each bit is decided
  */
 #include <math.h>
 #include <string.h>
@@ -103,36 +104,36 @@ static void bit_(pmds_demod *d, double v)
     pmds_framer_tick(&d->fr);
 }
 
-static void row_(pmds_demod *d)
+/* Bit timing, one matched-filter output (the bit ending at this sample) at a time. Each timing
+ * phase keeps its energy averaged over about 16 bits. The bit is decided at the current phase,
+ * and only then are the phases compared: the current phase's average has just taken in this
+ * bit, so every other phase's is older. Compared at any other moment, some phase's average would
+ * be fresher than the current one's, and a burst of energy (two carriers on the channel beating)
+ * reaches it first: a phase half a bit away then looks better for one bit, the timing goes there
+ * and back, and a bit is added or dropped each time. A new phase is taken at its next turn at
+ * least half a bit after the last decision: earlier by up to half a bit (a transmitter clock a
+ * little fast), its bit comes up to a bit sooner; later, it waits for the next bit. */
+static void timing_(pmds_demod *d, pmds_real v)
 {
     const int spb = PMDS_SPB, half = PMDS_SPB / 2;
-    long n0 = d->n;
-    int b = d->best, j, k;
-    if (n0 + b - d->last >= half) {                      /* never two bits closer than half a bit */
-        d->last = n0 + b;
-        d->t = (double)(n0 + b) / PMDS_FS;
+    int j = d->ph, k, i;                                 /* d->n % spb, kept apart: n can wrap */
+    if (++d->ph == spb)
+        d->ph = 0;
+    d->E[j] += (pmds_real)(E_ALPHA * (v * v - d->E[j]));
+    if (j == d->best && d->n - d->last >= half) {        /* never two bits closer than half a bit */
+        d->last = d->n;
+        d->t = (double)d->n / PMDS_FS;
         d->t_set = 1;
-        bit_(d, d->row[b]);
+        bit_(d, v);
+        d->t_set = 0;
+        k = 0;
+        for (i = 1; i < spb; i++)
+            if (d->E[i] > d->E[k])
+                k = i;
+        if (d->E[k] > SWITCH * d->E[d->best])
+            d->best = k;
     }
-    for (j = 0; j < spb; j++)
-        d->E[j] += (pmds_real)(E_ALPHA * (d->row[j] * d->row[j] - d->E[j]));
-    k = 0;
-    for (j = 1; j < spb; j++)
-        if (d->E[j] > d->E[k])
-            k = j;
-    if (d->E[k] > SWITCH * d->E[b]) {
-        d->best = k;
-        if (n0 + k - d->last >= spb - half / 2) {
-            /* the timing moved back across the wrap (a transmitter clock a little fast): the
-               new phase is a whole bit past the last decision and that bit ends in this row */
-            d->last = n0 + k;
-            d->t = (double)(n0 + k) / PMDS_FS;
-            d->t_set = 1;
-            bit_(d, d->row[k]);
-        }
-    }
-    d->t_set = 0;
-    d->n += spb;
+    d->n++;
 }
 
 static void resum(pmds_demod *d)
@@ -236,10 +237,6 @@ void pmds_demod_process(pmds_demod *d, const pmds_cplx *z, int n)
         d->thpos = (d->thpos + 1) % PMDS_SPB;
         for (j = 0, p = d->thpos; j < PMDS_SPB; j++, p = (p + 1) % PMDS_SPB)
             mf += (double)d->thring[p] * d->tmpl[j];
-        d->row[d->rown++] = (pmds_real)mf;
-        if (d->rown == PMDS_SPB) {
-            d->rown = 0;
-            row_(d);
-        }
+        timing_(d, (pmds_real)mf);
     }
 }

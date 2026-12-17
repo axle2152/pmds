@@ -163,7 +163,11 @@ archive.softwareheritage.org takes a fresh one; its API shows each visit).
   decoded far less: bit timing that skipped and doubled bits, a carrier average over the last
   4 bits, a canceller fit with no constant term and an IIR low-pass on the phase. Section 9 now
   spells each out; keep it that precise when the receiver changes. Receivers ignore an AF group
-  with a count above 5 and entries outside the code tables (Python and C alike).
+  with a count above 5 and entries outside the code tables (Python and C alike). Two more AI
+  decoders from version 0.4 (December 17, 2026) matched the reference, and showed that bit
+  timing must compare the phases' energies right after each bit is taken: compared at a fixed
+  point in the bit period, two beating carriers flipped the timing half a bit and back and
+  slipped blocks (62% against 93% with another station 3 dB down; spec section 9, item 4).
 - Authentication (signed data): left out for now (November 2026): who would hold the root key,
   how stolen keys are cancelled, and who pays were all open. Room is kept (receivers ignore
   reserved bits and extended types 4 to 15); spec section 12 has the notes for a later version.
