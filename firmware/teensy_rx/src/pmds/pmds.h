@@ -149,8 +149,7 @@ typedef struct pmds_demod {
     pmds_real se, sd, st_, see, sdd, sed, set_, sdt, stt; long ccount;
     /* matched filter and bit timing */
     pmds_real tmpl[PMDS_SPB], thring[PMDS_SPB]; int thpos;
-    pmds_real row[PMDS_SPB]; int rown;
-    pmds_real E[PMDS_SPB]; int best; long n, last;
+    pmds_real E[PMDS_SPB]; int best, ph; long n, last;  /* ph: this sample's timing phase */
     double   t; int t_set;
     pmds_real amp, var;
     pmds_bit_fn on_bit; void *bit_ctx;

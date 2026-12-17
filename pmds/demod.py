@@ -17,17 +17,18 @@ Input: complex baseband with the carrier locked onto the real axis (a slow, abou
 PLL ahead of this, then low-passed to about +/-500 Hz and decimated to fs). BPSK at 93.75
 bit/s only; other rates and modulations are on the experimental-qpsk branch.
 
-The carrier's phase is measured against a local carrier reference (averaged over the last 4
-bits, so fading faster than the 1 Hz PLL can follow is taken out, and the program's own AM
-doesn't multiply what's left). Then the program's leak is taken out: multipath, or another
-station's carrier on the channel, turns some of the program's bass into phase, right in the
-data's band. The receiver has the program (the envelope), so over a few bits at a time it
-finds how much of the envelope and of its slope shows in the phase, and subtracts that. Then
-a matched filter for the one-sine-per-bit biphase, bit timing from the phase with the most
-matched-filter energy (tracks clock drift between the transmitter and the receiver, either
-way), then block sync on the offset words (following bit slips from dropped samples or timing
-jumps), single-bit correction where the block type is known, and the group fields (pmds.framer).
-cn_db() gives the C/N the data sees. set_strict(True) turns the correction off.
+The carrier's phase is measured against a local carrier reference (averaged over 4 bits
+centred on the sample, so fading faster than the 1 Hz PLL can follow is taken out, and the
+program's own AM doesn't multiply what's left). Then the program's leak is taken out:
+multipath, or another station's carrier on the channel, turns some of the program's bass into
+phase, right in the data's band. The receiver has the program (the envelope), so over a few
+bits at a time it finds how much of the envelope and of its slope shows in the phase, and
+subtracts that. Then a matched filter for the one-sine-per-bit biphase, bit timing from the
+phase with the most matched-filter energy (tracks clock drift between the transmitter and the
+receiver, either way), then block sync on the offset words (following bit slips from dropped
+samples or timing jumps), single-bit correction where the block type is known, and the group
+fields (pmds.framer). cn_db() gives the C/N the data sees. set_strict(True) turns the
+correction off.
 """
 import math
 
@@ -78,15 +79,14 @@ class Demodulator:
     def _clear(self):
         self._reset_req = False
         self._hist = np.zeros(self.spb - 1)
-        self._rows = np.zeros(0)
-        self._c = None                            # slow carrier phasor (what the PLL leaves)
+        self._c = None                           # slow carrier phasor (what the PLL leaves)
         self._L = max(2, int(self.LOCAL_BITS or 1) * self.spb)
         self._zh = np.zeros(self._L, np.complex128)
         self._W = max(2, int(self.CANCEL_BITS or 1) * self.spb)
         self._eh = np.ones(self._W + 1)           # envelope and phase, the last W samples
         self._th_h = np.zeros(self._W)
-        self._E = np.zeros(self.spb)              # matched-filter energy at each timing phase
-        self._best, self._n, self._last = 0, 0, -10 ** 9
+        self._E = [0.0] * self.spb                # matched-filter energy at each timing phase
+        self._best, self._n, self._last = 0, 0, -10 ** 9   # _n: samples so far, the clock
         self._t = None                                # time of the bit being decided, if any
         self._amp, self._var = 0.0, 1.0
         for f in self.framers:
@@ -178,32 +178,35 @@ class Demodulator:
         buf = np.concatenate((self._hist, th))
         self._hist = buf[len(buf) - (self.spb - 1):]
         mf = np.correlate(buf, self._tmpl, 'valid')                          # bit ending at each sample
-        rows = np.concatenate((self._rows, mf))
-        spb, half, E = self.spb, self.spb // 2, self._E
-        nrows = len(rows) // spb
-        for r in range(nrows):                        # one bit period at a time
-            row = rows[r * spb:(r + 1) * spb]
-            n0 = self._n + r * spb
-            b = self._best
-            if n0 + b - self._last >= half:           # never two bits closer than half a bit, so a
-                self._last = n0 + b                   # timing change across the wrap can't add one
-                self._t = (n0 + b) / self.fs
-                self._bit(row[b])
-            E += self.E_ALPHA * (row * row - E)
-            k = int(np.argmax(E))
-            if E[k] > self.SWITCH * E[b]:
-                self._best = k
-                if n0 + k - self._last >= spb - half // 2:
-                    # the timing moved back across the wrap (a transmitter clock a little fast):
-                    # the new phase is a whole bit past the last decision, and that bit ends in
-                    # this row. Take it now, or it would be dropped and the blocks would slip.
-                    self._last = n0 + k
-                    self._t = (n0 + k) / self.fs
-                    self._bit(row[k])
-        self._t = None
-        self._n += nrows * spb
-        self._rows = rows[nrows * spb:]
+        self._timing(mf.tolist())
         return m
+
+    def _timing(self, mf):
+        """Bit timing, one matched-filter output (the bit ending at that sample) at a time.
+        Each timing phase keeps its energy averaged over about 16 bits. The bit is decided at
+        the current phase, and only then are the phases compared: the current phase's average
+        has just taken in this bit, so every other phase's is older. Compared at any other
+        moment, some phase's average would be fresher than the current one's, and a burst of
+        energy (two carriers on the channel beating) reaches it first: a phase half a bit away
+        then looks better for one bit, the timing goes there and back, and a bit is added or
+        dropped each time. A new phase is taken at its next turn at least half a bit after the
+        last decision: earlier by up to half a bit (a transmitter clock a little fast), its
+        bit comes up to a bit sooner; later, it waits for the next bit."""
+        spb, half, a, sw, fs = self.spb, self.spb // 2, self.E_ALPHA, self.SWITCH, self.fs
+        E, n, best, last = self._E, self._n, self._best, self._last
+        for v in mf:
+            j = n % spb
+            E[j] += a * (v * v - E[j])
+            if j == best and n - last >= half:        # never two bits closer than half a bit
+                last = n
+                self._t = n / fs
+                self._bit(v)
+                k = max(range(spb), key=E.__getitem__)
+                if E[k] > sw * E[best]:
+                    best = k
+            n += 1
+        self._n, self._best, self._last = n, best, last
+        self._t = None
 
     def _cancel(self, env, th):
         """Take the program's leak out of the phase. Over a window of CANCEL_BITS bits centred
