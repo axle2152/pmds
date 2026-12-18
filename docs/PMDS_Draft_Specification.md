@@ -6,10 +6,10 @@ This specification is licensed under the [Creative Commons Attribution 4.0 Inter
 
 ## 1. Scope and status
 
-This draft defines PMDS (Phase Modulation Data Service, working name): station identity, text, program type and an alert flag carried as slow phase modulation of a mono AM broadcast carrier, at 93.75 bit/s with 8.6 degrees (0.15 rad) peak deviation. It is a discussion draft; nothing in it is final or endorsed by any body.
+This draft defines PMDS (Phase Modulation Data Service, working name): station identity, text, program type and an alert flag carried as slow phase modulation of a mono AM broadcast carrier, at 93.75 bit/s with 8.6 degrees (about 0.15 rad) peak deviation. It is a discussion draft; nothing in it is final or endorsed by any body.
 
 - **Stations:** mono AM (amplitude modulation, A3E) stations in the US AM band. Stations broadcasting C-QUAM AM stereo are excluded, since stereo uses the same carrier phase. HD Radio hybrid stations are excluded too: PMDS's energy falls in the receiver slot of their reference carriers (section 10).
-- **Normative and informative:** sections 2 to 8 are normative; SHALL and SHOULD carry their usual meaning there. Sections 9 onward and the appendices are informative.
+- **Normative and informative:** sections 2 to 8 and Appendix C (the character set) are normative; SHALL and SHOULD carry their usual meaning there. Sections 9 onward and the other appendices are informative.
 - **Reference implementation:** the `pmds` package (encoder, decoder and framing in Python and numpy, no GNU Radio needed) under the Apache License 2.0, and a port of the decoder to plain C for microcontrollers (`c/`, also Apache 2.0, giving the same bits as the Python decoder), with GNU Radio blocks and bench tools around it (`pmds_encoder.py`, `pmds_addon.py`, `pmds_channel_test.py`, `pmds_check.py`) under GPL 3.0 or later. It runs the one bit rate and framing this draft defines, and refuses any other; the alternatives in Appendix B live on the repository's `experimental-qpsk` branch. Where this text and the code disagree, this text is the intent and the code is a bug.
 
 ## 2. References
@@ -18,7 +18,7 @@ PMDS takes its field meanings from RBDS and defines only how they are carried; t
 
 | Reference | Used for |
 | --- | --- |
-| IEC 62106 series (RDS), basic character set G0 | The 8-bit character table (section 6) |
+| IEC 62106 series (RDS), basic character set G0 | The 8-bit character table (section 6), as Appendix C gives it |
 | IEC 62106-9, RBDS (successor to NRSC-4-B), with IEC 62106-2 | Program type codes, PI derivation from US call letters, RT+ content types, AF codes for FM and for AM (the MF code table for 10 kHz spacing, IEC 62106-2 Table 13) |
 | [47 CFR 73.127](https://www.law.cornell.edu/cfr/text/47/73.127) | AM multiplex transmissions; the audibility and no-degradation conditions |
 | [NRSC-G300-C](https://www.nrscstandards.org/standards-and-guidelines/documents/guidelines/g300-c.pdf) (2018), RDS Usage Guideline | PI codes for FM translators that carry an AM station (its section 5.1.1); automatic switching on TA discouraged (5.4) |
@@ -47,17 +47,17 @@ Data SHALL be carried only on the carrier's phase, as one sine cycle of phase pe
 s(t) = A(t)\, e^{\,j\theta(t)}, \qquad \theta(t) = \Delta\,(2b_k - 1)\,\sin\!\left(\frac{2\pi\,(t - kT)}{T}\right), \quad kT \le t < (k+1)T
 ```
 
-A 1 bit swings the phase forward (a phase advance) for the first half of the bit and back for the second; a 0 bit does the reverse. The phase is zero at every bit boundary, so the waveform is continuous and has no energy at DC. In complex baseband a phase advance turns the signal counterclockwise: with the carrier on the positive real (I) axis, a 1 bit's first half has positive quadrature (Q). Appendix A gives samples of the waveform.
+A 1 bit swings the phase forward (a phase advance) for the first half of the bit and back for the second; a 0 bit does the reverse. An encoder working in samples takes θ at t = n/fs, bit k covering its samples from kT up to, not including, (k + 1)T. The phase is zero at every bit boundary, so the waveform is continuous and has no energy at DC. In complex baseband a phase advance turns the signal counterclockwise: with the carrier on the positive real (I) axis, a 1 bit's first half has positive quadrature (Q). Appendix A gives samples of the waveform.
 
 | Parameter | Value |
 | --- | --- |
 | Bit rate 1/T | 93.75 bit/s (T = 10.667 ms) |
 | Bit rate accuracy | SHALL be within 50 ppm; it SHOULD be derived from the transmitter's frequency reference |
-| Peak deviation Δ | 8.6 degrees (0.15 rad) nominal and maximum, held constant. Lower values down to 5 degrees are permitted, at a cost at night (section 11). The maximum keeps the synchronous-detector tone 45 dB below 100% modulation (section 10) |
+| Peak deviation Δ | 8.6 degrees nominal and maximum, held constant: Δ = 8.6π/180 = 0.15010 rad (0.15 is that rounded; Appendix A uses 8.6 degrees). Lower values down to 5 degrees are permitted, at a cost at night (section 11). The maximum keeps the synchronous-detector tone 45 dB below 100% modulation (section 10) |
 | Envelope | Unchanged by the data, to the precision of the encoder's arithmetic |
 | Transmission | Continuous, group after group, while the service is on |
 | Occupied spectrum | About 99% of the data's power within ±200 Hz of the carrier |
-| Carrier frequency | Unaffected: the mean phase is zero |
+| Carrier frequency | Unaffected: the data adds no phase on average, so the carrier's own frequency and phase are as the transmitter made them |
 
 The phase modulation SHALL be applied ahead of the transmitter's final stage (in the exciter, or between the frequency source and the RF input) so that the audio chain is untouched. The transmitter's own incidental phase modulation SHOULD be below 3 degrees peak at 95% modulation.
 
@@ -86,7 +86,7 @@ The offsets were chosen so that no 1-bit or 2-bit error can turn one block type 
 
 ## 5. Groups
 
-There are three group types: core (station identity and half the name), RadioText (8 characters of text), and extended (the station's PI again and one of several slower fields, chosen by a 4-bit type). Bit numbers count down from 35, the first bit sent in each block's data. Reserved bits SHALL be sent as 0 and ignored on receipt.
+There are three group types: core (station identity and half the name), RadioText (8 characters of text), and extended (the station's PI again and one of several slower fields, chosen by a 4-bit type). Bit numbers count down from 35, the first bit sent in each block's data. Text goes in reading order, each character's 8 bits most significant first: of 4 characters in bits 35 to 4, the first is in bits 35 to 28; of 4 in bits 31 to 0, the first is in bits 31 to 24. Reserved bits SHALL be sent as 0 and ignored on receipt; in an extended group's payload, every bit no field below uses is reserved (station ID bits 19 to 0, the AF list's bits after its last entry, clock bits 17 to 0, RT+ bits 14 to 0).
 
 **Core group**
 
@@ -124,43 +124,45 @@ Block 1 bits 35 to 20 carry the PI, in the same place as in a core group, and bi
 | --- | --- | --- |
 | 0 | Station ID | 51 to 28 FCC facility ID (24) · 27 to 20 extended country code (0xA0 = USA) |
 | 1 | AF list | 51 to 49 count, 0 to 5 · then up to 5 entries of 9 bits from bit 48 down: band bit (0 = FM, 1 = AM) and an 8-bit code. FM code = (MHz − 87.5) × 10, the RDS AF code; AM code = (kHz − 370) / 10, the RDS MF code for 10 kHz spacing (IEC 62106-2 Table 13, NRSC-4-B Table 12b): 540 kHz = 17 to 1700 kHz = 133. A receiver SHALL ignore an AF group whose count is above 5, and any entry outside the code tables (FM 1 to 204, AM 17 to 133) |
-| 2 | Clock | 51 to 35 Modified Julian Day (17) · 34 to 30 hour, UTC, 0 to 23 · 29 to 24 minute, 0 to 59 · 23 offset sign (1 = west of UTC) · 22 to 18 local offset in half hours, 0 to 28 (the RDS clock-time layout) |
-| 3 | RT+ | 51 item toggle: changes with each new item · 50 item running: 1 while the tagged item is on the air, 0 while none is (an advert, the news) · 49 to 44 tag 1 type · 43 to 38 tag 1 start · 37 to 32 tag 1 length minus 1 · 31 to 26 tag 2 type · 25 to 20 tag 2 start · 19 to 15 tag 2 length minus 1 (types: 1 = ITEM.TITLE, 4 = ITEM.ARTIST). Tag 1 can mark up to 64 characters and tag 2 up to 32, so the longer item SHOULD go in tag 1 |
+| 2 | Clock | 51 to 35 Modified Julian Day (17), the count of days since 17 November 1858 (13 November 2026 is 61357) · 34 to 30 hour, UTC, 0 to 23 · 29 to 24 minute, 0 to 59 · 23 offset sign (1 = west of UTC) · 22 to 18 local offset in half hours, 0 to 28 (the RDS clock-time layout) |
+| 3 | RT+ | 51 item toggle: changes with each new item · 50 item running: 1 while the tagged item is on the air, 0 while none is (an advert, the news) · 49 to 44 tag 1 type · 43 to 38 tag 1 start · 37 to 32 tag 1 length minus 1 · 31 to 26 tag 2 type · 25 to 20 tag 2 start · 19 to 15 tag 2 length minus 1 (types: 1 = ITEM.TITLE, 4 = ITEM.ARTIST; a start counts from 0, the RadioText's first character; an unused tag is all zeros, type 0). Tag 1 can mark up to 64 characters and tag 2 up to 32, so the longer item SHOULD go in tag 1 |
 | 4 to 15 | Reserved | Receivers SHALL ignore them |
 
 ## 6. Characters and text
 
-All text SHALL use the RDS basic character set G0 of IEC 62106 (Appendix C), 8 bits a character, the same table RBDS uses, so accented letters (á, Ñ, ü and others) are available.
+All text SHALL use the character table of Appendix C, 8 bits a character: the RDS basic character set G0 of IEC 62106, the same table RBDS uses, as this version reads it, so accented letters (á, Ñ, ü and others) are available.
 
 - **PS:** 8 characters, sent as two 4-character segments. It SHOULD be upper case and SHOULD stay fixed; song titles belong in RadioText, and a scrolling PS would update only every 4 seconds. Spaces are part of the name: an encoder SHOULD send them as given, so a short name can be centred, and pad a shorter name with spaces to 8.
-- **RadioText:** up to 64 characters. A text shorter than 64 SHALL end with 0x0D, the rest of that segment padded with spaces (0x20). The A/B flag SHALL change whenever the text changes, and transmission of the new text SHALL start at segment 0.
+- **RadioText:** up to 64 characters. A text shorter than 64 SHALL end with 0x0D, the rest of that segment padded with spaces (0x20). A text of 8, 16 and so on up to 56 characters therefore puts 0x0D at the start of a segment of its own, 63 characters end with 0x0D as the 64th, and a text of exactly 64 has none. The A/B flag SHALL change whenever the text changes, and transmission of the new text SHALL start at segment 0.
 - **Characters outside G0:** an encoder SHOULD send an accented letter G0 lacks as its plain letter, and anything else as a space.
-- **RT+:** tags SHALL point inside the RadioText currently on the air. The item toggle changes with each new item, and item running is 0 while no item is on the air. The reference encoder sends RT+ while the RadioText names an item (artist and title), with item running set, and once an item has been on the air, with item running 0 when it ends, so radios clear its artist and title. An item ends when nothing names it any more: while the now-playing file still names the song, a part of a RadioText rotation that doesn't show it (the station's slogan, say) sends no RT+, and radios keep the artist and title.
+- **RT+:** tags SHALL point inside the RadioText currently on the air. The item toggle changes with each new item, and item running is 0 while no item is on the air. A change, for the schedule of section 7, is a new item, an item ending, or the tags moving because the RadioText changed; a part of a RadioText rotation that merely doesn't show an item still playing is not one. The reference encoder sends RT+ while the RadioText names an item (artist and title), with item running set, and once an item has been on the air, with item running 0 when it ends, so radios clear its artist and title. An item ends when nothing names it any more: while the now-playing file still names the song, a part of a RadioText rotation that doesn't show it (the station's slogan, say) sends no RT+, and radios keep the artist and title.
 
-Two positions in published copies of the G0 table are ambiguous (0x8D, and 0x9D with 0xA4); the reference code reads them as ß and the Turkish ğ / Ğ. That reading is to be confirmed against IEC 62106 itself. Appendix C gives the whole table as the reference code reads it.
+Two positions in published copies of the G0 table are ambiguous (0x8D, and 0x9D with 0xA4). This version fixes them as ß and the Turkish ğ / Ğ (Appendix C); should IEC 62106 itself read them otherwise, a later version will follow it (section 12).
 
 ## 7. Transmission schedule
 
-Core and RadioText groups alternate, and every 8th group is an extended group; at 94 bits a group lasts 1.003 s. The reference encoder fills each extended slot with whatever falls due soonest by the table below (the clock, RT+ after a change, the station ID and the AF list, and RT+ again now and then), so with nothing pressing they take turns. Eight groups a minute are enough for a song change every 30 s or more; a RadioText that changes faster than that, each time with a new item, leaves RT+ and the 60 s fields behind. An extended slot with nothing to send carries the next core or RadioText group instead.
+Core and RadioText groups alternate, and every 8th group is an extended group; at 94 bits a group lasts 1.003 s, so extended slots come every 8.02 s, about 7.5 a minute. The times in the table below count to the end of a group's last bit, the first of each from the start of transmission. The reference encoder fills each extended slot with whatever falls due soonest (the clock, RT+ after a change, the station ID and the AF list, and RT+ again now and then), so with nothing pressing they take turns. That budget carries a new song every 30 s: 4 RT+ groups, the clock, the station ID and the AF list are 7 a minute. A RadioText that changes faster, a new item each time, leaves RT+ and the 60 s fields behind. An extended slot with nothing to send carries the next core or RadioText group instead.
+
+The reference encoder and the one encoder written independently from this text so far (December 2026) start the same way, so their output can be compared bit for bit: a core group with PS characters 1 to 4 first, then RadioText segment 0 with the A/B flag 0, core and RadioText groups taking turns, and the extended slot in the 8th group, counting from 1, and every 8th after. An extended slot with nothing to send passes to the next core or RadioText group without upsetting their turns. `tests/check_encoder.py` holds a station script, prints it as an assignment and checks any encoder's recording of it against sections 3 to 8.
 
 | Field | Requirement | Reference encoder |
 | --- | --- | --- |
 | Core group | At least 1 in every 3 groups | Every other group, not counting extended slots |
 | Whole PS (both halves) | At least every 6 s | Each half every 4 to 5 s |
 | Whole RadioText (64 characters) | No requirement | About 18 s |
-| Station ID | At least every 60 s when a facility ID is set | Every 24 to 48 s; first within 24 s |
-| AF list | At least every 60 s when one exists | Every 24 to 48 s; first within 32 s |
-| Clock | Within 20 s after each minute begins, from a GPS or NTP disciplined clock | Within 15 s, typically 5 s |
-| RT+ | Twice within 30 s of a change | Twice within 25 s, typically 15 s |
+| Station ID | At least every 60 s when a facility ID is set | Every 24 to 48 s; first within 32 s |
+| AF list | At least every 60 s when one exists | Every 24 to 48 s; first within 40 s |
+| Clock | Within 20 s after each minute begins, from a GPS or NTP disciplined clock | Within 13 s, typically 5 s; at start-up, the current minute only if its 20 s haven't passed |
+| RT+ | Twice within 30 s of a change (section 6) | Twice within 23 s, typically 15 s; the first text's at start-up too |
 
-During an alert the extended groups pause (section 8).
+The reference encoder's figures are for one song change at a time; with a new song every 30 s they stretch to 27 s for RT+, 16 s for the clock and 56 s for the station ID and AF list. During an alert the extended groups pause (section 8); afterwards whatever fell overdue goes out as soon as the slots allow.
 
 ## 8. Alerts
 
 While an emergency alert is on the air, every core group SHALL carry the alert flag and PTY 31 (RBDS Emergency), or PTY 30 (Emergency Test) for a test, and RadioText SHALL carry the alert's text.
 
 1. **Start:** when the station's EAS equipment begins relaying an alert, set the flag and the PTY in core groups and the alert level in RadioText groups, so every group on the air signals the alert.
-2. **Text:** break the alert text into pages of up to 64 characters, between words. Send each page completely twice, then the next; each new page changes the A/B flag. When the alert changes level (a test becoming an emergency), its text starts again from the first page.
+2. **Text:** break the alert text into pages of up to 64 characters, between words (a run of spaces counts as one, and a word longer than 64 characters is broken at the 64th). Send each page completely twice, then the next; each new page changes the A/B flag. When the alert changes level (a test becoming an emergency), its text starts again from the first page.
 3. **Extended groups** pause for the alert, so the text gets their time.
 4. **End:** clear the flag and the RadioText alert level, and restore the station's normal PTY and RadioText.
 
@@ -303,7 +305,7 @@ These items stand between this draft and something a station could run.
 - [ ] Check DSP car tuners whose AM noise reduction treats the quadrature channel as noise (section 10)
 - [ ] A supervised trial on a licensed AM station under 47 CFR 73.127
 - [ ] Define how the encoder takes text and alerts from the connections stations already use for RDS encoders and EAS equipment
-- [ ] Confirm the two ambiguous G0 code points against IEC 62106
+- [ ] Confirm the two ambiguous G0 code points against IEC 62106. Since December 2026 this version fixes them in Appendix C, which is normative; a later version follows IEC 62106 if it reads them otherwise
 - [ ] **Spoofing.** Nothing in this version stops someone else from putting PMDS data on a station's channel, and on AM it takes little power. In simulation through the reference receiver (a clean channel, the station sending no PMDS), an outsider's carrier carrying PMDS took over the display, its emergency alert included, once it reached the radio 3 dB stronger than the station's carrier (10 dB with bass-heavy program). On the bench a HackRF beside the receiving antenna, at about the level of a skywave station on the same channel, put its own station name on that channel's display while the station's program played on (November 2026). Sending only the data's sidebands, locked to the station's own carrier, takes far less: in the same simulation, 40 dB below the station's carrier at the radio at 30 dB C/N, and 30 dB below at 20 dB C/N, about 5 dB more when their phase arrives 60 degrees off. On FM the capture effect makes an RDS spoofer overpower the station and replace its audio; on AM an injected signal simply adds, the station's program plays on, and nothing tells the listener. It needs no audio and no access to the station, and nothing on the RF side can stop it: only authentication can (below). Since December 2026 a receiver doesn't break in or change the volume for an alert or a traffic announcement (section 8), which takes away the worst an injected alert could do; its text still shows. Getting into a station's own equipment is the other route, as in the 2013 EAS hijackings, where intruders broadcast a warning of zombies through stations' alert equipment, reportedly by way of factory-default passwords ([2013 Emergency Alert System hijackings](https://en.wikipedia.org/wiki/2013_Emergency_Alert_System_hijackings))
 - [ ] Authentication: left out of this version (decided November 2026). Until a later version defines it, a receiver doesn't break in or change the volume for an alert (section 8, December 2026). An item to take to broadcast engineers (the SBE) and industry bodies such as the NRSC. Spoofing makes the case for it, for alerts first and then for everything a radio shows: an injected RadioText can say anything. Room is kept: receivers ignore reserved bits and extended types 4 to 15 (section 5), so a later version can add it without disturbing older radios. Notes for that version:
   - **No secret in the radio.** With public-key signatures the signer keeps the private key and radios hold only public keys, which can't sign anything, so taking a radio apart gives an attacker nothing. A signature is not encryption: the data stays readable by anyone. Whether broadcast rules treat it differently is a question for the regulatory review.
@@ -330,7 +332,7 @@ These items stand between this draft and something a station could run.
 
 ## Appendix A. Test vectors
 
-These blocks come from the reference encoder for a station with call letters WAMD (PI 0x55E3), PS "AM 1650", PTY 4 (Talk) and an AF list. Block 1 of each extended group begins with the PI, 55E3, then the type. Each 47-bit block is the 36 data bits followed by the 11-bit check word, written in hex; in every one the remainder of the whole block divided by g(x) equals its offset word.
+These blocks come from the reference encoder for a station with call letters WAMD (PI 0x55E3), PS "AM 1650", PTY 4 (Talk) and an AF list. The second clock and the five-entry AF list were checked against an encoder written independently from this text, which gave the same blocks. Block 1 of each extended group begins with the PI, 55E3, then the type. Each 47-bit block is the 36 data bits followed by the 11-bit check word, written in hex; in every one the remainder of the whole block divided by g(x) equals its offset word.
 
 | Group | Block | Data (36 bits) | Check (11 bits) | Whole block (47 bits) |
 | --- | --- | --- | --- | --- |
@@ -350,6 +352,10 @@ These blocks come from the reference encoder for a station with call letters WAM
 | AF list: 95.5 MHz, 750 kHz | 2 | 300000000 | 7DC | 1800000007DC |
 | Clock: Nov 13, 2026, 15:27 UTC, no local offset | 1 | 55E3277D6 | 104 | 2AF193BEB104 |
 | Clock: Nov 13, 2026, 15:27 UTC, no local offset | 2 | BDB000000 | 714 | 5ED800000714 |
+| Clock: Dec 18, 2026, 15:00 UTC, local time UTC−5 (10 half hours west) | 1 | 55E3277E8 | 150 | 2AF193BF4150 |
+| Clock: the same | 2 | 3C0A80000 | 4C1 | 1E05400004C1 |
+| AF list of five: 95.5 and 101.1 MHz, 750, 1650 and 540 kHz | 1 | 55E31A504 | 0E5 | 2AF18D2820E5 |
+| AF list of five: the same | 2 | 449B01110 | 6B2 | 224D808886B2 |
 | RT+: title at character 8, 17 long (tag 1); artist at 0, 5 long (tag 2); toggle and running set | 1 | 55E33C121 | 1B4 | 2AF19E0909B4 |
 | RT+: the same | 2 | 010020000 | 7A1 | 0080100007A1 |
 
@@ -399,9 +405,9 @@ The bit rate also sets where the synchronous-detector tone lands, at twice the r
 
 No program; three tuned IF stages, −6 dB at ±2.5 kHz; night paths 0.3 ms apart, the second 6 dB down, over 24 phases between them; audio from 50 Hz to 5 kHz; one sine cycle of phase per bit at both rates. At the same 8.6 degrees the synchronous detector's tone moves from 187.5 Hz to 2375 Hz, where hearing is most sensitive, and is 13 dB louder A-weighted: louder than 15 degrees at 93.75 bit/s, which the HDR-16 played clearly. The larger problem is the ordinary envelope-detector radio. With the data 1 to 2.4 kHz from the carrier, an IF filter a little off centre or two night paths turn some 33 dB more of it into the envelope, which runs straight into the audibility condition of 47 CFR 73.127. Each bit also gets 11 dB less energy; taking that back needs 30.6 degrees, which makes everything about 11 dB louder again. And two equal night paths 0.3 ms apart put a null 1.67 kHz from the carrier, inside a 1187.5 bit/s signal's band, a channel RDS on FM never meets. What RDS would bring, its groups and the software that reads them, a radio already gets by turning PMDS groups into RBDS groups (receiver design notes, section 6); the RDS demodulators in tuner chips expect a 57 kHz subcarrier on FM, so no hardware carries over either way. No phase-data system on AM has gone much past 200 bit/s (section 2). Not built: the paper result is decisive.
 
-## Appendix C. Character set
+## Appendix C. Character set (normative)
 
-The G0 code table of IEC 62106 as the reference code reads it (`pmds/codec.py` and `c/pmds_text.c` hold the same table). Codes 0x20 to 0x7E are ASCII except four: 0x24 is ¤ (U+00A4, the currency sign; $ is 0xAB, and NRSC-G300-C, section 9.2, asks broadcasters to send it there), 0x5E is ― (U+2015), 0x60 is ‖ (U+2016) and 0x7E is ¯ (U+00AF). 0x7F and 0xFF are unused; below 0x20 only 0x0D is used, to end a RadioText (section 6). Codes 0x80 to 0xFF, each cell the character and its Unicode code point, row by the first hex digit and column by the second:
+This appendix is normative (section 1): it is the table all text SHALL use (section 6), the G0 code table of IEC 62106 as this version reads it, so an implementer needs no copy of IEC 62106. `pmds/codec.py` and `c/pmds_text.c` hold the same table. Codes 0x20 to 0x7E are ASCII except four: 0x24 is ¤ (U+00A4, the currency sign; $ is 0xAB, and NRSC-G300-C, section 9.2, asks broadcasters to send it there), 0x5E is ― (U+2015), 0x60 is ‖ (U+2016) and 0x7E is ¯ (U+00AF). 0x7F and 0xFF are unused; below 0x20 only 0x0D is used, to end a RadioText (section 6). Codes 0x80 to 0xFF, each cell the character and its Unicode code point, row by the first hex digit and column by the second:
 
 | | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | A | B | C | D | E | F |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -414,7 +420,7 @@ The G0 code table of IEC 62106 as the reference code reads it (`pmds/codec.py` a
 | E_ | Ã 00C3 | Å 00C5 | Æ 00C6 | Œ 0152 | ŷ 0177 | Ý 00DD | Õ 00D5 | Ø 00D8 | Þ 00DE | Ŋ 014A | Ŕ 0154 | Ć 0106 | Ś 015A | Ź 0179 | Ŧ 0166 | ð 00F0 |
 | F_ | ã 00E3 | å 00E5 | æ 00E6 | œ 0153 | ŵ 0175 | ý 00FD | õ 00F5 | ø 00F8 | þ 00FE | ŋ 014B | ŕ 0155 | ć 0107 | ś 015B | ź 017A | ŧ 0167 | — |
 
-\* The two ambiguous positions of section 6, read here as ß, ğ and Ğ: to be confirmed against IEC 62106.
+\* The two ambiguous positions of section 6, fixed here as ß, ğ and Ğ; still to be confirmed against IEC 62106 (section 12).
 
 ## Revision history
 
@@ -441,4 +447,5 @@ The G0 code table of IEC 62106 as the reference code reads it (`pmds/codec.py` a
 | 0.4 | Dec 17, 2026 | Authentication notes (section 12): how fast US rules ask alerts to arrive, with earthquake early warning the exception, and how a signature's delay compares; a hash-chain fast path for one pre-agreed urgent alert. The bench against another signal on the same channel (sections 11 and 12) |
 | 0.4 | Dec 17, 2026 | Receiver: the reference decoders (Python and C) compare the bit-timing phases right after taking each bit, not once per bit period at a fixed point, where two carriers beating on the channel could move the timing half a bit and back and slip the blocks (section 9, item 4). Found by comparing the reference with decoders two more AI models wrote from this text. With ordinary program and another station 3 dB down, 93% of groups decode instead of 62%; section 11 and the canceller figures of section 9, item 3, measured again. Two more bench takes against another signal on the channel (sections 11 and 12). Nothing sent on the air changed |
 | 0.4 | Dec 17, 2026 | Reference encoder: each extended slot takes whatever falls due soonest, so RT+ goes out twice within 25 s of a change (it could take 39 s), the clock within 15 s of each minute and the station ID and AF list within 48 s (section 7). After an item ends, RT+ goes on with item running 0, so radios clear its artist and title, but not while a rotation part merely doesn't show a song still playing; a now-playing file's artist and title are found in the RadioText whatever characters they hold (section 6). `tests/check_encoder.py` checks any encoder's output against sections 3 to 8 on a fixed station script. Receivers built to 0.4 need no change |
+| 0.4 | Dec 18, 2026 | From an encoder another AI model wrote from this text alone, which passed every check of `tests/check_encoder.py` and gave the same groups as the reference encoder: Appendix C, the character set, is now normative, fixing its two ambiguous positions until IEC 62106 is checked (sections 1, 2, 6 and 12); the exact deviation and where samples fall (section 3); the order of characters in a block, the MJD's origin, RT+ starts counted from 0 and unused tags, and every unused bit of an extended payload reserved (section 5); where 0x0D falls, and what counts as an RT+ change (section 6); about 7.5 extended slots a minute, not 8, times counted to the end of a group, catching up after an alert, and a common starting order so encoders can be compared bit for bit (section 7); alert pages with runs of spaces and words longer than 64 characters (section 8); vectors for a clock west of UTC and a five-entry AF list (Appendix A). Reference encoder: a start-up clock past its minute's 20 s is skipped, the first text's RT+ goes out twice within 30 s, and an alert word longer than 64 characters is broken at the 64th. The on-air format is unchanged |
 | 0.1 | Nov 5, 2026 | First draft |

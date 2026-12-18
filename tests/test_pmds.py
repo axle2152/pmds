@@ -29,7 +29,8 @@ PMDS self-test, no GNU Radio needed:  python tests/test_pmds.py   (or pytest)
   sample rate  the encoder refuses a sample rate that puts the bit rate out of tolerance
   one rate     encoder and decoder run 93.75 bit/s only and refuse any other rate
   alert pages  a test alert (PTY 30, level 1) shows as a test; a long alert text goes out in
-               pages of up to 64 characters broken between words, each page whole twice, the
+               pages of up to 64 characters broken between words (a word longer than that at
+               the 64th, runs of spaces as one), each page whole twice, the
                A/B flag changing with each; an alert nobody confirms times out after 20 s
   repairs      a repaired PS half or extended group shows only once a second copy agrees;
                strict mode repairs nothing
@@ -84,6 +85,11 @@ def _vectors():
         ('clock', codec.ext_clock(pi, datetime.datetime(2026, 11, 13, 15, 27, tzinfo=datetime.timezone.utc)),
          ('2AF193BEB104', '5ED800000714')),
         ('RT+', codec.ext_rtplus(pi, 1, 1, (1, 8, 17), (4, 0, 5)), ('2AF19E0909B4', '0080100007A1')),
+        ('clock, west of UTC', codec.ext_clock(pi, datetime.datetime(
+            2026, 12, 18, 10, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=-5)))),
+         ('2AF193BF4150', '1E05400004C1')),
+        ('AF list of five', codec.ext_af(pi, [codec.af_code(f) for f in (95.5, 101.1, 750, 1650, 540)]),
+         ('2AF18D2820E5', '224D808886B2')),
     ]
 
 
@@ -116,6 +122,8 @@ def test_loopback():
     e = Encoder(samp_rate=fs, deviation=15.0, bit_rate=93.75, call='WAMD', ps='AM 1650',
                 rt=rt, rt_file='', facility_id=73977, af='95.5,750')
     e.quiet = True
+    t0 = datetime.datetime(2026, 11, 13, 15, 27, 5, tzinfo=datetime.timezone.utc)
+    e.clock = lambda: t0 + datetime.timedelta(seconds=e._gtime())    # simulated time, not the PC's
     d = Demodulator(fs, 93.75)
     carrier = np.ones(fs, np.complex64)
     for _ in range(45):                                  # 45 seconds
@@ -125,7 +133,7 @@ def test_loopback():
     assert d.rt == rt, repr(d.rt)
     assert d.compact.facility_id == 73977
     assert d.compact.af_list == ['95.5 MHz', '750 kHz'], d.compact.af_list
-    assert d.compact.clock and d.compact.clock.endswith('h)'), d.compact.clock
+    assert d.compact.clock == '2026-11-13 15:27 UTC (local +0 h)', d.compact.clock
     # the title is 52 characters: it has to travel in RT+ tag 1, which holds 64 (tag 2 holds 32)
     assert (d.compact.artist, d.compact.title) == ('Queen', rt[8:]), (d.compact.artist, d.compact.title)
     assert d.compact.counts['lost'] == 0 and d.compact.counts['fixed'] == 0, d.compact.counts
@@ -546,6 +554,8 @@ def test_alert_pages():
     pages = e._alert_pages()
     assert len(pages) == 3 and ' '.join(pages) == text, pages      # broken between words, nothing lost
     assert all(len(codec.text_to_codes(p)) <= 64 for p in pages), [len(p) for p in pages]
+    long = _station('WAMD', 'AM 1650', 'x', alert=2, alert_text='See  ' + 'x' * 70 + '   now')
+    assert long._alert_pages() == ['See', 'x' * 64, 'xxxxxx now'], long._alert_pages()  # broken at the 64th
     sent = _rt_groups(e, 80)
     assert all(level == 1 for _, _, level, _ in sent)                # a test: level 1 in every group
     runs, cur = [], None                                             # runs of groups with one A/B flag

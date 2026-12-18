@@ -10,7 +10,8 @@ KK4EKN (GitHub axle2152). Experimental; draft spec, not a standard.
 ## Where things are
 
 - `docs/PMDS_Draft_Specification.md`: the spec (its version is in its header and revision
-  history, not the file name, since 0.3). Where spec and code disagree, the
+  history, not the file name, since 0.3). Sections 2 to 8 and Appendix C (the character set,
+  since December 2026) are normative, the rest informative. Where spec and code disagree, the
   spec is the intent and the code is the bug. Keep its Appendix A test vectors, section 11
   numbers and revision history in step with code changes. Equations use ```math blocks.
   It is the only copy: no Word or PDF versions in the repository. A PDF, when one is
@@ -173,7 +174,11 @@ archive.softwareheritage.org takes a fresh one; its API shows each visit).
   slipped blocks (62% against 93% with another station 3 dB down; spec section 9, item 4).
   Encoders get the same test: `tests/check_encoder.py --task` is the assignment, and the checker
   reads any encoder's recording of its script. The reference encoder passes it; before December
-  17 it sent RT+ late after a song change and never said an item had ended.
+  17 it sent RT+ late after a song change and never said an item had ended. An encoder Astra 6.3
+  wrote from the spec (December 18) passed every check and matched the reference bit for bit
+  (265 of 270 groups of the script; the rest is the catch-up order after an alert, which the
+  spec leaves open). Its review made Appendix C (the character set) normative and spelled out
+  sections 3, 5 to 8 for encoder writers; the other appendices stay informative.
 - Authentication (signed data): left out for now (November 2026): who would hold the root key,
   how stolen keys are cancelled, and who pays were all open. Room is kept (receivers ignore
   reserved bits and extended types 4 to 15); spec section 12 has the notes for a later version.

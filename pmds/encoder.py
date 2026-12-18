@@ -108,8 +108,8 @@ class Encoder:
         self._rtp_seen = False                    # an item has been on the air: RT+ continues
         self._rtp_change = 0.0                    # air time (s) the RadioText last changed
         self._clock_min = None                    # the minute the clock group last went out for
-        self._last = {'station': -30.0, 'af': -15.0, 'rt+': 0.0}     # air time each last went out
-                                                  # (at start: due by 30, 45 and 60 s)
+        self._last = {'station': 0.0, 'af': 0.0, 'rt+': 0.0}  # air time each last went out
+                                                  # (at start: each due within 60 s)
         self._due_minute = None
         self.clock = None                         # the time to send: a function giving an aware
                                                   # datetime (None: this computer's clock and zone)
@@ -157,6 +157,12 @@ class Encoder:
             src = self._file_alert if self._file_alert is not None else self.alert_text
         words, pages, cur = ' '.join(str(src).split()).split(' '), [], ''
         for w in words:                                  # 64-character pages, broken between words
+            while len(text_to_codes(w)) > RT_MAX:        # a word longer than a page: at the 64th
+                if cur:
+                    pages.append(cur)
+                    cur = ''
+                pages.append(w[:RT_MAX])
+                w = w[RT_MAX:]
             if cur and len(text_to_codes(cur + ' ' + w)) > RT_MAX:
                 pages.append(cur)
                 cur = w
@@ -248,10 +254,10 @@ class Encoder:
         codes = text_to_codes(src)[:max(0, min(int(self.rt_len), RT_MAX))]
         key = tuple(codes)
         if key != self._rt_key:
-            if self._rt_key is not None:                   # a change (not the first text at start)
+            if self._rt_key is not None:                   # a change (the first text keeps A/B 0)
                 self._ab ^= 1
-                self._rtp_pending = 2                      # RT+ for the new text, twice
-                self._rtp_change = self._gtime()
+            self._rtp_pending = 2                          # RT+ for the new text, twice
+            self._rtp_change = self._gtime()
             self._rt_key, self._seg, self._passes = key, 0, 0
             if not self.quiet:
                 print('PMDS: RT %s "%s"' % ('AB'[self._ab], codes_to_text(codes)), flush=True)
@@ -305,9 +311,10 @@ class Encoder:
         due = []                                           # (seconds left, name, group)
         if minute != self._clock_min:
             left = 20.0 - (ts - 60 * minute) - 94.0 / float(self.bit_rate)   # to the group's end
-            if self._clock_min is None:                    # starting up within a minute: no hurry,
-                left = max(left, 20.0 - now)               # it goes in the first regular slot
-            due.append((left, 'clock', lambda: ext_clock(pi, t)))
+            if self._clock_min is None and left < 0:       # starting up past this minute's 20 s:
+                self._clock_min = minute                   # the next minute's goes out on time
+            else:
+                due.append((left, 'clock', lambda: ext_clock(pi, t)))
         if tags_due:
             left = self._rtp_change + 30.0 - now if self._rtp_pending else self._last['rt+'] + 60.0 - now
             due.append((left, 'rt+', lambda: ext_rtplus(pi, self._rtp_toggle, 1 if tags else 0,
