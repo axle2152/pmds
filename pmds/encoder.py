@@ -44,6 +44,7 @@ Text sources (checked once a second while started)
                rt and rt_file); the format is described in pmds.sources
   alert_file : if set and readable, its text replaces alert_text
 """
+import datetime
 import os
 import threading
 import time
@@ -104,7 +105,14 @@ class Encoder:
         self._rtp_key = None                      # (artist, title) the RT+ item toggle follows
         self._rt_meta = (None, None)             # artist, title from a JSON now-playing file
         self._rtp_toggle, self._rtp_pending = 0, 0
-        self._clock_min, self._ext_i = None, 0
+        self._rtp_seen = False                    # an item has been on the air: RT+ continues
+        self._rtp_change = 0.0                    # air time (s) the RadioText last changed
+        self._clock_min = None                    # the minute the clock group last went out for
+        self._last = {'station': 0.0, 'af': 0.0, 'rt+': 0.0}  # air time each last went out
+                                                  # (at start: each due within 60 s)
+        self._due_minute = None
+        self.clock = None                         # the time to send: a function giving an aware
+                                                  # datetime (None: this computer's clock and zone)
         self._rate_warned = None
         self._page, self._passes, self._alert_lvl = 0, 0, 0
 
@@ -119,7 +127,6 @@ class Encoder:
         self._thread = None
         self.quiet = False                       # True: no console messages (simulator use)
         self.last_group = None                   # (kind, blocks) of the group on the air
-        self._ext_turn = False                   # extended slots: news and rotation take turns
 
     # ---- station fields ----------------------------------------------------------------
     def station_pi(self):
@@ -150,6 +157,12 @@ class Encoder:
             src = self._file_alert if self._file_alert is not None else self.alert_text
         words, pages, cur = ' '.join(str(src).split()).split(' '), [], ''
         for w in words:                                  # 64-character pages, broken between words
+            while len(text_to_codes(w)) > RT_MAX:        # a word longer than a page: at the 64th
+                if cur:
+                    pages.append(cur)
+                    cur = ''
+                pages.append(w[:RT_MAX])
+                w = w[RT_MAX:]
             if cur and len(text_to_codes(cur + ' ' + w)) > RT_MAX:
                 pages.append(cur)
                 cur = w
@@ -241,10 +254,11 @@ class Encoder:
         codes = text_to_codes(src)[:max(0, min(int(self.rt_len), RT_MAX))]
         key = tuple(codes)
         if key != self._rt_key:
-            if self._rt_key is not None:
+            if self._rt_key is not None:                   # a change (the first text keeps A/B 0)
                 self._ab ^= 1
-            self._rt_key, self._seg, self._passes = key, 0, 0
             self._rtp_pending = 2                          # RT+ for the new text, twice
+            self._rtp_change = self._gtime()
+            self._rt_key, self._seg, self._passes = key, 0, 0
             if not self.quiet:
                 print('PMDS: RT %s "%s"' % ('AB'[self._ab], codes_to_text(codes)), flush=True)
         return codes
@@ -260,10 +274,16 @@ class Encoder:
                 out.append(e)
         return out[:AF_MAX]
 
-    def _next_ext(self):
-        """The next extended group, or None. Slots alternate between news (the clock on each new
-        minute, new RT+) and the rotation (station ID, AF, RT+), so a song change can't hold
-        up the station ID for long. Every one carries the station's PI."""
+    def _ext_due(self):
+        """What the extended slots have to send, as (seconds left, name, group maker): the
+        clock within 20 s of each new minute, RT+ twice within 30 s of a change to the
+        RadioText, the station ID and the AF list within 60 s of their last turn, and RT+ again
+        within 60 s of its last. Each slot takes the one due soonest, so with nothing pressing
+        they come in turn. Every one carries the station's PI. Once an item has been on the
+        air, RT+ goes on after it ends with item running 0, so radios clear its artist and
+        title. An item ends when nothing names it: while a now-playing JSON still names the
+        song, a rotation part that doesn't show it sends no RT+, and radios keep the artist
+        and title."""
         pi = self.station_pi()
         rt = codes_to_text(self._rt_codes())
         with self._lock:
@@ -271,41 +291,72 @@ class Encoder:
         if self._prog_parts:                               # the rotation's current part, if a .json
             artist, title = self._part_text(self._prog_parts, self._prog_i)[1]
         tags = rtplus_tags(rt, artist, title)
-        item = tuple(sorted(rt[st:st + ln] for _, st, ln in tags)) if tags else None
-        if item and item != self._rtp_key:                 # a new song: the item toggle flips
+        playing = self._now_playing()                      # a now-playing JSON's item, if any
+        item = playing or (tuple(sorted(rt[st:st + ln] for _, st, ln in tags)) if tags else None)
+        if item != self._rtp_key:
+            if item:                                       # a new song: the item toggle flips
+                self._rtp_toggle ^= 1
+                self._rtp_seen = True
             self._rtp_key = item
-            self._rtp_toggle ^= 1
+        if playing and not tags:                           # the song plays on while this text
+            self._rtp_pending = 0                          # (a rotation part) doesn't name it:
+            tags_due = False                               # radios keep its artist and title
+        else:
+            tags_due = bool(tags) or self._rtp_seen
+        now = self._gtime()
+        t = self.clock() if self.clock else datetime.datetime.now(datetime.timezone.utc).astimezone()
+        ts = t.timestamp()
+        minute = int(ts // 60)
+        self._due_minute = minute
+        due = []                                           # (seconds left, name, group)
+        if minute != self._clock_min:
+            left = 20.0 - (ts - 60 * minute) - 94.0 / float(self.bit_rate)   # to the group's end
+            if self._clock_min is None and left < 0:       # starting up past this minute's 20 s:
+                self._clock_min = minute                   # the next minute's goes out on time
+            else:
+                due.append((left, 'clock', lambda: ext_clock(pi, t)))
+        if tags_due:
+            left = self._rtp_change + 30.0 - now if self._rtp_pending else self._last['rt+'] + 60.0 - now
+            due.append((left, 'rt+', lambda: ext_rtplus(pi, self._rtp_toggle, 1 if tags else 0,
+                                                        *(tags + [None, None])[:2])))
+        if int(self.facility_id or 0):
+            due.append((self._last['station'] + 60.0 - now, 'station',
+                        lambda: ext_station(pi, int(self.facility_id))))
+        if self._af_entries():
+            due.append((self._last['af'] + 60.0 - now, 'af', lambda: ext_af(pi, self._af_entries())))
+        return due
 
-        def rtplus():
-            return ext_rtplus(pi, self._rtp_toggle, 1, *(tags + [None, None])[:2])
+    def _now_playing(self):
+        """(artist, title) of the item a now-playing file names, or None: a JSON's, from the
+        RadioText file or any part of the rotation, or 'artist - title' from a rotation part
+        that takes in a file. While one names an item, it is on the air whatever text shows."""
+        parts = self._prog_parts
+        for j in range(len(parts)):
+            text, meta = self._part_text(parts, j)
+            if meta != (None, None):
+                return meta
+            if ' - ' in text and any(kind == 'file' for kind, _ in parts[j][2]):
+                artist, title = text.split(' - ', 1)
+                return artist.strip() or None, title.strip() or None
+        with self._lock:
+            meta = self._rt_meta
+        return meta if meta != (None, None) and not parts else None
 
-        def news():
-            minute = time.gmtime().tm_min
-            if minute != self._clock_min:
-                self._clock_min = minute
-                return 'clock', ext_clock(pi)
-            if self._rtp_pending and tags:
+    def _ext_take(self, due):
+        """Send the one due soonest."""
+        _, name, make = min(due, key=lambda d: d[0])
+        if name == 'clock':
+            self._clock_min = self._due_minute
+        else:
+            self._last[name] = self._gtime()
+            if name == 'rt+' and self._rtp_pending:
                 self._rtp_pending -= 1
-                return 'rt+', rtplus()
-            return None
+        return name, make()
 
-        def rotation():
-            rota = []
-            if int(self.facility_id or 0):
-                rota.append(('station', lambda: ext_station(pi, int(self.facility_id))))
-            if self._af_entries():
-                rota.append(('af', lambda: ext_af(pi, self._af_entries())))
-            if tags:
-                rota.append(('rt+', rtplus))
-            if not rota:
-                return None
-            name, make = rota[self._ext_i % len(rota)]
-            self._ext_i += 1
-            return name, make()
-
-        self._ext_turn = not getattr(self, '_ext_turn', False)
-        first, second = (news, rotation) if self._ext_turn else (rotation, news)
-        return first() or second()
+    def _next_ext(self):
+        """The next extended group, or None."""
+        due = self._ext_due()
+        return self._ext_take(due) if due else None
 
     def next_group(self):
         """The next group: N core groups (PS parts in turn), then one RT segment.
@@ -321,7 +372,8 @@ class Encoder:
             if ext:
                 return ext[0], ext[1], 47
         segs = rt_segments(self._rt_codes(), self.rt_len)
-        if segs and int(self.rt_every) > 0 and self._slot % (int(self.rt_every) + 1) == int(self.rt_every):
+        rt_slot = segs and int(self.rt_every) > 0 and self._slot % (int(self.rt_every) + 1) == int(self.rt_every)
+        if rt_slot:
             self._seg %= len(segs)
             kind, blocks = 'rt%d' % self._seg, rt_group(self._seg, self._ab, segs[self._seg], level)
             self._seg += 1

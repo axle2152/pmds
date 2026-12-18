@@ -29,7 +29,8 @@ PMDS self-test, no GNU Radio needed:  python tests/test_pmds.py   (or pytest)
   sample rate  the encoder refuses a sample rate that puts the bit rate out of tolerance
   one rate     encoder and decoder run 93.75 bit/s only and refuse any other rate
   alert pages  a test alert (PTY 30, level 1) shows as a test; a long alert text goes out in
-               pages of up to 64 characters broken between words, each page whole twice, the
+               pages of up to 64 characters broken between words (a word longer than that at
+               the 64th, runs of spaces as one), each page whole twice, the
                A/B flag changing with each; an alert nobody confirms times out after 20 s
   repairs      a repaired PS half or extended group shows only once a second copy agrees;
                strict mode repairs nothing
@@ -43,6 +44,14 @@ PMDS self-test, no GNU Radio needed:  python tests/test_pmds.py   (or pytest)
                ignored; RT+ "item running" off clears artist and title, and a new item toggle
                clears the last item's; PS keeps its spaces; an alert that changes level starts
                its text again from the first page
+  RT+ ends     after a song, station text naming no item sends RT+ with item running 0 and
+               the artist and title go; a now-playing JSON's artist and title are found in the
+               RadioText even with characters the RDS set doesn't have
+  schedule     extended slots: the clock within 20 s of each new minute, RT+ twice within 30 s
+               of a change, station ID and AF list within 60 s, a core group in every 3 and the
+               whole name within 6 s, for many start times and moments of change
+  encoder      the reference encoder on tests/check_encoder.py's station script: every check
+               of the specification's sections 3 to 8 passes
   sketch copy  the Teensy sketch's copy of the C decoder matches c/ (the C decoder itself is
                checked against this one by tests/test_c.py, which needs a C compiler)
 """
@@ -76,6 +85,11 @@ def _vectors():
         ('clock', codec.ext_clock(pi, datetime.datetime(2026, 11, 13, 15, 27, tzinfo=datetime.timezone.utc)),
          ('2AF193BEB104', '5ED800000714')),
         ('RT+', codec.ext_rtplus(pi, 1, 1, (1, 8, 17), (4, 0, 5)), ('2AF19E0909B4', '0080100007A1')),
+        ('clock, west of UTC', codec.ext_clock(pi, datetime.datetime(
+            2026, 12, 18, 10, 0, tzinfo=datetime.timezone(datetime.timedelta(hours=-5)))),
+         ('2AF193BF4150', '1E05400004C1')),
+        ('AF list of five', codec.ext_af(pi, [codec.af_code(f) for f in (95.5, 101.1, 750, 1650, 540)]),
+         ('2AF18D2820E5', '224D808886B2')),
     ]
 
 
@@ -108,6 +122,8 @@ def test_loopback():
     e = Encoder(samp_rate=fs, deviation=15.0, bit_rate=93.75, call='WAMD', ps='AM 1650',
                 rt=rt, rt_file='', facility_id=73977, af='95.5,750')
     e.quiet = True
+    t0 = datetime.datetime(2026, 11, 13, 15, 27, 5, tzinfo=datetime.timezone.utc)
+    e.clock = lambda: t0 + datetime.timedelta(seconds=e._gtime())    # simulated time, not the PC's
     d = Demodulator(fs, 93.75)
     carrier = np.ones(fs, np.complex64)
     for _ in range(45):                                  # 45 seconds
@@ -117,7 +133,7 @@ def test_loopback():
     assert d.rt == rt, repr(d.rt)
     assert d.compact.facility_id == 73977
     assert d.compact.af_list == ['95.5 MHz', '750 kHz'], d.compact.af_list
-    assert d.compact.clock and d.compact.clock.endswith('h)'), d.compact.clock
+    assert d.compact.clock == '2026-11-13 15:27 UTC (local +0 h)', d.compact.clock
     # the title is 52 characters: it has to travel in RT+ tag 1, which holds 64 (tag 2 holds 32)
     assert (d.compact.artist, d.compact.title) == ('Queen', rt[8:]), (d.compact.artist, d.compact.title)
     assert d.compact.counts['lost'] == 0 and d.compact.counts['fixed'] == 0, d.compact.counts
@@ -362,6 +378,117 @@ def test_ext_fields():
     assert fr.af_list == ['95.5 MHz', '1650 kHz'], fr.af_list   # a count of 6: the group ignored
 
 
+def test_rtplus_item_end():
+    # a song, then station text naming no item: RT+ with item running 0 clears artist and title
+    a = _station('WAMD', 'AM 1650', 'Fleetwood Mac - Go Your Own Way', facility_id=73977)
+    dec, fr = _framer()
+    dec.feed(_groups(a, 120))
+    assert (fr.artist, fr.title) == ('Fleetwood Mac', 'Go Your Own Way'), (fr.artist, fr.title)
+    a.rt = 'WAMD News Talk 1650'
+    dec.feed(_groups(a, 120))
+    assert fr.rt == 'WAMD News Talk 1650' and (fr.artist, fr.title) == (None, None), (fr.rt, fr.artist, fr.title)
+    # a rotation that shows the song in one part and the station in the other: the song is on
+    # the air throughout, so the artist and title stay; when the now-playing file names no song,
+    # they go
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        np_txt = os.path.join(tmp, 'np.txt')
+        with open(np_txt, 'w') as f:
+            f.write('Fleetwood Mac - Go Your Own Way')
+        b = _station('WAMD', 'AM 1650', '', facility_id=73977)
+        b._file_prog = '1t:\\r"%s"/1t:WAMD News Talk 1650' % np_txt
+        dec, fr = _framer()
+        shown, gaps = False, 0
+        for g in range(300):
+            dec.feed(_groups(b, 1))
+            if fr.artist:
+                shown = True
+            elif shown:
+                gaps += 1
+        assert shown and not gaps and fr.title == 'Go Your Own Way', (shown, gaps, fr.title)
+        with open(np_txt, 'w') as f:
+            f.write('Talk all night')
+        dec.feed(_groups(b, 200))
+        assert (fr.artist, fr.title) == (None, None), (fr.rt, fr.artist, fr.title)
+    # artist and title from a now-playing JSON, with characters the RDS set doesn't have
+    text = codec.codes_to_text(codec.text_to_codes('Guns N\u2019 Roses - Sweet Child O\u2019 Mine'))
+    assert codec.rtplus_tags(text, 'Guns N\u2019 Roses', 'Sweet Child O\u2019 Mine') == [(1, 16, 19), (4, 0, 13)]
+
+
+def test_ext_schedule():
+    # extended slots, for many start times within the minute and many moments of a song change:
+    # the clock within 20 s of each new minute (and the right minute), RT+ twice within 30 s of
+    # the change, the station ID and AF list never more than 60 s apart, a core group in every 3
+    # and the whole name within 6 s
+    gsec = 94 / 93.75
+    worst = dict(rtplus=0.0, station=0.0, af=0.0, clock=0.0, ps=0.0)
+    for start in range(0, 60, 7):
+        for change in range(30, 80, 3):
+            e = _station('WAMD', 'AM 1650', 'Artist One - Title One', facility_id=73977, af='95.5,750')
+            t0 = datetime.datetime(2026, 12, 18, 14, 59, start, tzinfo=datetime.timezone.utc)
+            e.clock = lambda e=e, t0=t0: t0 + datetime.timedelta(seconds=e._gtime() - gsec)   # group start
+            seen, kinds, halves = {}, [], {}
+            for g in range(200):
+                if g == change:
+                    e.rt = 'Artist Two - Title Two'
+                kind, blocks, _ = e.next_group()
+                end = (g + 1) * gsec
+                kinds.append(kind)
+                if kind.startswith('core'):                  # each half of the name within 6 s
+                    worst['ps'] = max(worst['ps'], end - halves.get(kind, 0.0))
+                    halves[kind] = end
+                if kind in ('station', 'af', 'rt+', 'clock'):
+                    seen.setdefault(kind, []).append(end)
+                if kind == 'clock':
+                    d1 = blocks[0] >> 11
+                    v = ((d1 & 0xFFFF) << 36) | (blocks[1] >> 11)
+                    sent = ((v >> 30) & 31, (v >> 24) & 63)
+                    t = t0 + datetime.timedelta(seconds=g * gsec)
+                    assert sent == (t.hour, t.minute), (start, change, sent, t)
+            for name in ('station', 'af'):
+                ts = [0.0] + seen[name]
+                worst[name] = max(worst[name], max(b - a for a, b in zip(ts, ts[1:])))
+            after = [t for t in seen['rt+'] if t > change * gsec]
+            worst['rtplus'] = max(worst['rtplus'], after[1] - change * gsec)
+            for m in range(1, 4):                        # each minute that began after the start
+                edge = 60 * m - start
+                if edge + 25 < 200 * gsec:
+                    worst['clock'] = max(worst['clock'], min(t for t in seen['clock'] if t > edge) - edge)
+            assert all('core0' in kinds[i:i + 3] or 'core1' in kinds[i:i + 3] for i in range(len(kinds) - 2))
+    assert worst['rtplus'] <= 30 and worst['clock'] <= 20, worst
+    assert worst['station'] <= 60 and worst['af'] <= 60 and worst['ps'] <= 6, worst
+    # and each half of the name within 6 s with an alert's pause and catch-up in the way
+    e = _station('WAMD', 'AM 1650', 'Artist One - Title One', facility_id=73977, af='95.5,750')
+    last, wait = {}, 0.0
+    for g in range(300):
+        e.alert = 2 if 100 <= g < 170 else 0
+        kind = e.next_group()[0]
+        if kind.startswith('core'):
+            wait = max(wait, (g - last.get(kind, -1)) * gsec)
+            last[kind] = g
+    assert wait <= 6, wait
+
+
+def test_encoder_check():
+    # the reference encoder on tests/check_encoder.py's script, at 6000 Hz: every check passes
+    import contextlib
+    import importlib.util
+    import io
+    import tempfile
+    here = os.path.dirname(os.path.abspath(__file__))
+    spec = importlib.util.spec_from_file_location('check_encoder', os.path.join(here, 'check_encoder.py'))
+    ce = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ce)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, 'ref.cf32')
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ce.make_reference(path, 6000)
+            r = ce.check(path, 6000)
+    lines = [ln for ln in out.getvalue().splitlines() if 'FAIL' in ln or 'WARN' in ln]
+    assert r.n['FAIL'] == 0 and r.n['WARN'] == 0, lines
+
+
 def test_ps_spaces():
     for ps, want in (('  WAMD', '  WAMD  '), ('AM  1650', 'AM  1650'), ('WAMD\r\n', 'WAMD    '),
                      ('A LONGER NAME', 'A LONGER')):
@@ -427,6 +554,8 @@ def test_alert_pages():
     pages = e._alert_pages()
     assert len(pages) == 3 and ' '.join(pages) == text, pages      # broken between words, nothing lost
     assert all(len(codec.text_to_codes(p)) <= 64 for p in pages), [len(p) for p in pages]
+    long = _station('WAMD', 'AM 1650', 'x', alert=2, alert_text='See  ' + 'x' * 70 + '   now')
+    assert long._alert_pages() == ['See', 'x' * 64, 'xxxxxx now'], long._alert_pages()  # broken at the 64th
     sent = _rt_groups(e, 80)
     assert all(level == 1 for _, _, level, _ in sent)                # a test: level 1 in every group
     runs, cur = [], None                                             # runs of groups with one A/B flag
@@ -578,6 +707,7 @@ if __name__ == '__main__':
     for t in (test_check_code, test_vectors, test_loopback, test_slips, test_clock_offset, test_alert_in_rt,
               test_alert_needs_two, test_one_station, test_sample_rate, test_clock_zone, test_ext_fields,
               test_ps_spaces, test_alert_escalation, test_alert_pages, test_alert_timeout, test_repairs,
-              test_counts, test_reserved, test_text, test_one_rate, test_sketch_copy):
+              test_counts, test_reserved, test_text, test_one_rate, test_rtplus_item_end, test_ext_schedule,
+              test_encoder_check, test_sketch_copy):
         t()
         print('ok  ', t.__name__)

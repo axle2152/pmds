@@ -10,7 +10,8 @@ KK4EKN (GitHub axle2152). Experimental; draft spec, not a standard.
 ## Where things are
 
 - `docs/PMDS_Draft_Specification.md`: the spec (its version is in its header and revision
-  history, not the file name, since 0.3). Where spec and code disagree, the
+  history, not the file name, since 0.3). Sections 2 to 8 and Appendix C (the character set,
+  since December 2026) are normative, the rest informative. Where spec and code disagree, the
   spec is the intent and the code is the bug. Keep its Appendix A test vectors, section 11
   numbers and revision history in step with code changes. Equations use ```math blocks.
   It is the only copy: no Word or PDF versions in the repository. A PDF, when one is
@@ -62,6 +63,9 @@ KK4EKN (GitHub axle2152). Experimental; draft spec, not a standard.
     python pmds_channel_test.py   # needs GNU Radio; --program bass, --alert, --presets, --dev, --co
     python tests/false_displays.py   # long: false alerts and wrong stations in simulated fading
     python tests/rds_rate.py      # quick: what 93.75 and RDS's 1187.5 bit/s put in the audio
+    python tests/check_encoder.py --reference ref.cf32; python tests/check_encoder.py ref.cf32
+                                  # an encoder's output against sections 3 to 8 on a fixed script;
+                                  # --task prints the assignment for an independent encoder
 
 GitHub Actions (`.github/workflows/tests.yml`) runs `pip install -e .`, the self-test and the C
 test on Ubuntu 22.04 (Python 3.10), the latest Ubuntu and Windows (3.12) for every pull request
@@ -168,6 +172,13 @@ archive.softwareheritage.org takes a fresh one; its API shows each visit).
   timing must compare the phases' energies right after each bit is taken: compared at a fixed
   point in the bit period, two beating carriers flipped the timing half a bit and back and
   slipped blocks (62% against 93% with another station 3 dB down; spec section 9, item 4).
+  Encoders get the same test: `tests/check_encoder.py --task` is the assignment, and the checker
+  reads any encoder's recording of its script. The reference encoder passes it; before December
+  17 it sent RT+ late after a song change and never said an item had ended. An encoder Astra 6.3
+  wrote from the spec (December 18) passed every check and matched the reference bit for bit
+  (265 of 270 groups of the script; the rest is the catch-up order after an alert, which the
+  spec leaves open). Its review made Appendix C (the character set) normative and spelled out
+  sections 3, 5 to 8 for encoder writers; the other appendices stay informative.
 - Authentication (signed data): left out for now (November 2026): who would hold the root key,
   how stolen keys are cancelled, and who pays were all open. Room is kept (receivers ignore
   reserved bits and extended types 4 to 15); spec section 12 has the notes for a later version.
@@ -208,6 +219,14 @@ archive.softwareheritage.org takes a fresh one; its API shows each visit).
   physical layer needs its own prior-art check. For reference, AMSS (EBU Technical Review,
   January 2006): biphase, root-raised-cosine shaped, ±20 degrees, 46.875 bit/s (256 samples at
   DRM's 12 kHz), 47-bit blocks of 36 data and 11 CRC bits taken from the German AMDS.
+- A hardware PMDS encoder, after the prototype radio (December 2026). Two routes to look at:
+  a C-QUAM hobby exciter whose phase path takes PMDS's phase (cos and sin of theta, in place of
+  L−R) with its 25 Hz pilot off and its audio path left alone, since C-QUAM already puts its data
+  on the carrier's phase ahead of the final stage (spec section 3); or a DDS chip making the
+  carrier with a Teensy stepping its phase register a few thousand times a second (each chip's
+  phase resolution and update rate still to check). Either needs a C port of `pmds/encoder.py`,
+  checked bit for bit against the Python one as `tests/test_c.py` does for the decoder, and its
+  output through `tests/check_encoder.py`. On-air tests stay within Part 15 or go to a dummy load.
 
 ## Testing in a cloud session
 
