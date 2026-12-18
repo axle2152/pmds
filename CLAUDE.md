@@ -219,6 +219,14 @@ archive.softwareheritage.org takes a fresh one; its API shows each visit).
   physical layer needs its own prior-art check. For reference, AMSS (EBU Technical Review,
   January 2006): biphase, root-raised-cosine shaped, ±20 degrees, 46.875 bit/s (256 samples at
   DRM's 12 kHz), 47-bit blocks of 36 data and 11 CRC bits taken from the German AMDS.
+- A hardware PMDS encoder, after the prototype radio (December 2026). Two routes to look at:
+  a C-QUAM hobby exciter whose phase path takes PMDS's phase (cos and sin of theta, in place of
+  L−R) with its 25 Hz pilot off and its audio path left alone, since C-QUAM already puts its data
+  on the carrier's phase ahead of the final stage (spec section 3); or a DDS chip making the
+  carrier with a Teensy stepping its phase register a few thousand times a second (each chip's
+  phase resolution and update rate still to check). Either needs a C port of `pmds/encoder.py`,
+  checked bit for bit against the Python one as `tests/test_c.py` does for the decoder, and its
+  output through `tests/check_encoder.py`. On-air tests stay within Part 15 or go to a dummy load.
 
 ## Testing in a cloud session
 
